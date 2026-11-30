@@ -68,12 +68,16 @@ export async function workspaceSidebar(options: {
   // A drag is handled once, so the id it carries is taken before any branch below can return early.
   const takenRow = () => { const id = draggingRow!; draggingRow = undefined; return id; };
   const takenGroup = () => { const id = draggingGroup!; draggingGroup = undefined; return id; };
+  const heading = document.createElement('h2');
+  heading.id = 'workspace-heading';
+  heading.className = 'workspace-heading';
+  heading.textContent = '工作区';
   const workspaceList = document.createElement('nav');
   workspaceList.className = 'workspaces';
   workspaceList.setAttribute('role', 'tablist');
-  workspaceList.setAttribute('aria-label', '工作区');
+  workspaceList.setAttribute('aria-labelledby', heading.id);
   workspaceList.setAttribute('aria-orientation', 'vertical');
-  element.append(workspaceList);
+  element.append(heading, workspaceList);
 
   // A workspace row is a draggable tab and a group bar folds where it stands, so renaming either asks in a
   // dialog rather than in place.
