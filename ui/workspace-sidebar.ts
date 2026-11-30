@@ -289,12 +289,19 @@ export async function workspaceSidebar(options: {
     }
     if (closing()) return;
     const rows = servedRows();
-    tabs.closeGone(rows.map((row) => row.id));
+    const ids = rows.map((row) => row.id);
+    tabs.closeGone(ids);
     const front = rows.find((row) => row.id === reported) ?? rows.find((row) => row.id === active);
     if (!front) {
-      const first = rows[0];
-      if (first) {
-        selectWorkspace(first.id);
+      // The old sidebar still holds the closed row and its neighbors in display order.
+      const previousRows = [...workspaceList.querySelectorAll<HTMLElement>('.workspace')];
+      const at = previousRows.findIndex((row) => row.dataset.workspace === active);
+      const canSelect = (row: HTMLElement) => row.offsetParent !== null && ids.some((id) => id === row.dataset.workspace);
+      const neighbor = at < 0 ? undefined
+        : previousRows.slice(at + 1).find(canSelect) ?? previousRows.slice(0, at).reverse().find(canSelect);
+      const next = neighbor?.dataset.workspace ?? rows[0]?.id;
+      if (next !== undefined) {
+        selectWorkspace(next);
         return;
       }
       active = undefined;

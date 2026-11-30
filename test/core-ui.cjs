@@ -72,8 +72,7 @@ const workspacePage = `${fieldPanel}export function mount(container) { draw(cont
 // The row a mock provider serves a workspace as; a case that seeds a row passes the id in.
 const mockWorkspaceRow = (id = '') => ({ id, label: '~', machine: 'local', running: true });
 
-// A workspace provider with no agent behind it: it serves the rows it is given and those the window makes, and a drop
-// asks it for a place among them, which is the whole of what Core's sidebar reads from a provider.
+// A workspace provider backed by an in-memory list.
 //
 // A `ui` given here is drawn as this provider's page in the main pane, which is where a case about the keys looks for
 // its field. An `active` given here is what it reports as the workspace in front when one is selected.
@@ -92,6 +91,12 @@ const mockWorkspace = ({ id = 'workspace', rows = [], keys, ui, active } = {}) =
     const row = { ...template, id: \`w\${rows.length + 1}\` };
     rows.push(row);
     return { id: row.id };
+  });
+  ui.handle('workspace-close', ({ id }) => {
+    const at = rows.findIndex((row) => row.id === id);
+    if (at < 0) return;
+    rows.splice(at, 1);
+    return global.publish('workspaces', rows);
   });
   ui.handle('workspace-move', ({ id, before }) => {
     const at = rows.findIndex((row) => row.id === id);
