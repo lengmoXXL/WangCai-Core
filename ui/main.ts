@@ -1,5 +1,5 @@
 import type { Profile, Theme } from '@lengmoxxl/sdk';
-import type { Dispose, TabRecord, UiContext } from '@lengmoxxl/sdk/channel';
+import type { Dispose, Logger, TabRecord, UiContext } from '@lengmoxxl/sdk/channel';
 import { fullscreenTopic, previewMessage, previewUrl, uiFont, type PluginInfo } from '@lengmoxxl/sdk/bridge';
 import { agentDownload } from './agent';
 import { call } from './bridge';
@@ -108,13 +108,20 @@ async function start() {
     const subscriptions = new Set<() => void>();
     let stylesheet: HTMLLinkElement | undefined;
     let dispose: Dispose | undefined;
+    const notify = {
+      info: (message: string) => void call('notify', plugin.id, 'info', message),
+      warn: (message: string) => void call('notify', plugin.id, 'warn', message),
+      error: (message: string) => void call('notify', plugin.id, 'error', message),
+    };
     const fail = async (error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      notify.error(message);
       for (const off of subscriptions) off();
       await dispose?.();
       stylesheet?.remove();
       container.hidden = false;
       container.className = 'plugin-error';
-      container.textContent = `${plugin.id}: ${error instanceof Error ? error.message : String(error)}`;
+      container.textContent = `${plugin.id}: ${message}`;
     };
     try {
       if (plugin.error) throw new Error(plugin.error);
@@ -129,6 +136,11 @@ async function start() {
         document.head.append(stylesheet);
         await loaded;
       }
+      const logger = (name?: string): Logger => ({
+        info: (message) => void call('log', plugin.id, name, 'info', message),
+        warn: (message) => void call('log', plugin.id, name, 'warn', message),
+        error: (message) => void call('log', plugin.id, name, 'error', message),
+      });
       const context: UiContext = {
         global: {
           publish: (event, data) => call('publish', event, data),
@@ -146,6 +158,8 @@ async function start() {
             return () => { off(); subscriptions.delete(off); };
           },
         },
+        log: { ...logger(), file: (name) => logger(name) },
+        notify,
         host: {
           config: { ...profile, ...plugin.config },
           preview: { url: previewUrl, message: previewMessage },

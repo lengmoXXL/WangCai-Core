@@ -6,6 +6,7 @@ import { workspaceAlias, type Profile } from '@lengmoxxl/sdk';
 import type { Dispose, MainContext } from '@lengmoxxl/sdk/channel';
 import { pluginsUrl, type PluginEntry, type PluginInfo } from '@lengmoxxl/sdk/bridge';
 import type { Keymap } from './keymap';
+import type { logsOf } from './log';
 import type { FontConfig } from './wangcai.api';
 
 // An 'array' leaf takes whatever list init.ts holds and leaves its entries to the plugin to check.
@@ -32,12 +33,12 @@ function resolveConfig(schema: unknown, values: unknown, defaults?: unknown): Re
 }
 
 export async function loadPlugins(options: {
-  storageDirectory: string; connect: MainContext['connect'];
+  storageDirectory: string; connect: MainContext['connect']; logs: ReturnType<typeof logsOf>;
   profile: Profile; font?: FontConfig;
   plugins: PluginEntry[]; broadcast: (event: string, data: unknown) => void;
   keymap: Pick<Keymap, 'add' | 'clear'>;
 }) {
-  const { storageDirectory, connect, profile, font, plugins: installed, broadcast, keymap } = options;
+  const { storageDirectory, connect, logs, profile, font, plugins: installed, broadcast, keymap } = options;
   const infos: PluginInfo[] = [];
   const directories = new Map<string, string>();
   const handlers = new Map<string, Map<string, (params: any) => unknown>>();
@@ -108,6 +109,8 @@ export async function loadPlugins(options: {
             return () => { methods.delete(topic); };
           },
         },
+        log: logs.log(id),
+        notify: logs.notifyFor(id),
         host: { dataDirectory, config: { ...profile, ...settings } },
       };
       const dispose = await module.exports.activate(context);
@@ -121,7 +124,7 @@ export async function loadPlugins(options: {
       info.css = undefined;
       methods.clear();
       subscriptions.clear();
-      console.error(`Plugin ${id}:`, error);
+      logs.notify(id, 'error', info.error);
     }
   }
   return {

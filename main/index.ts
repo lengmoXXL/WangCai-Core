@@ -8,6 +8,7 @@ import { agentInstaller } from './agent';
 import { loadConfig, type CoreConfig } from './config';
 import type { Core, CoreHost } from './host';
 import { keymapOf, type KeyContext } from './keymap';
+import { logsOf } from './log';
 import { connectorOf } from './machines';
 import { loadPlugins } from './plugins';
 import { syncSources } from './resources';
@@ -65,6 +66,7 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
   if (typeof lineHeight === 'number' && Number.isFinite(lineHeight) && lineHeight > 0) fontFields.lineHeight = lineHeight;
   const font = Object.keys(fontFields).length ? fontFields : undefined;
   mkdirSync(storage, { recursive: true });
+  const logs = logsOf(storage, host.send);
   const stateDirectory = join(storage, 'data/core');
   mkdirSync(stateDirectory, { recursive: true });
   // TODO: remove this migration once no data uses the old storage root.
@@ -89,7 +91,7 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
   let loading: ReturnType<typeof loadPlugins> | undefined;
   const loaded = () => loading ??= host.plugins().then((plugins) => loadPlugins({
     storageDirectory: storage,
-    connect: connectMachine,
+    connect: connectMachine, logs,
     profile, font, plugins, broadcast, keymap,
   }));
   // Serves a loaded plugin's files to the renderer; the directories exist once loading is done.
@@ -166,13 +168,15 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
   };
   const keymap = keymapOf(host.config.keymap, {
     profile, publish, request, send: host.send, open: host.openExternal,
-    machine: () => front, exec, notify: (message) => host.send('core:notify', message),
+    machine: () => front, exec, notify: (message) => logs.notify('core', 'info', message),
     input: (options) => ask('input', options), pick: (options) => ask('pick', options),
   }, defaultKeys);
   const methods: Record<string, (...args: any[]) => unknown> = {
     publish,
     plugins: async () => (await loaded()).plugins,
     request,
+    log: logs.write,
+    notify: logs.notify,
     config: () => font ? { ...profile, font } : profile,
     keymap: keymap.payload,
     key: keymap.run,

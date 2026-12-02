@@ -9,7 +9,7 @@
     "typecheck": "tsc"
   },
   "dependencies": {
-    "@lengmoxxl/sdk": "^0.1.53"
+    "@lengmoxxl/sdk": "^0.1.56"
   },
   "devDependencies": {
     "@lengmoxxl/wangcai-testkit": "^0.1.7",

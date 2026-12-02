@@ -126,7 +126,7 @@ test('a key says what was typed, in a card that a click closes and that goes awa
     await field.waitFor();
     await field.fill(text);
     await field.press('Enter');
-    await until(async () => (await card.textContent()) === text);
+    await until(async () => (await page.locator('.notification-text').textContent()) === text);
   };
   await says('你好');
   await card.click();

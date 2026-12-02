@@ -191,5 +191,12 @@ body { background: var(--wc-background); color: var(--wc-foreground); font-famil
  * a click that belongs to the page. */
 .corner { position: fixed; right: 12px; bottom: 12px; z-index: 21; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; pointer-events: none; }
 .notifications { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: 360px; }
-.notification { max-height: 30vh; overflow: auto; padding: 6px 10px; border: 1px solid var(--wc-border); border-radius: 6px; background: var(--wc-surface); color: var(--wc-foreground); box-shadow: 0 8px 24px color-mix(in srgb, var(--wc-background) 70%, transparent); font-size: 12px; white-space: pre-wrap; word-break: break-word; cursor: pointer; pointer-events: auto; }
+.notification { display: flex; align-items: flex-start; gap: 8px; max-height: 30vh; overflow: auto; padding: 6px 10px; border: 1px solid var(--wc-border); border-radius: 6px; background: var(--wc-surface); color: var(--wc-foreground); box-shadow: 0 8px 24px color-mix(in srgb, var(--wc-background) 70%, transparent); font-size: 12px; white-space: pre-wrap; word-break: break-word; cursor: pointer; pointer-events: auto; }
+.notification-icon { display: inline-flex; flex: 0 0 auto; width: 14px; height: 14px; margin-top: 1px; }
+.notification-icon svg { width: 100%; height: 100%; }
+.notification-body { flex: 1; min-width: 0; }
+.notification-source { margin-bottom: 2px; color: var(--wc-muted); font-size: 10px; }
+.notification.info .notification-icon { color: var(--wc-accent); }
+.notification.warn .notification-icon { color: var(--wc-yellow); }
+.notification.error .notification-icon { color: var(--wc-red); }
 .notification:hover { border-color: var(--wc-accent); }
