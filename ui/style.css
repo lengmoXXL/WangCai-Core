@@ -38,22 +38,23 @@ body { background: var(--wc-background); color: var(--wc-foreground); font-famil
   --wc-workspace-icon-width: 12px;
   --wc-workspace-name-gap: 2px;
   --wc-workspace-row-gap: 1px;
+  --wc-workspace-pill-inset: 4px;
   padding-top: var(--wc-chrome); background: var(--wc-surface); -webkit-app-region: drag;
 }
 .workspace-heading {
-  margin: 0;
+  margin: 0 var(--wc-workspace-pill-inset);
   padding: var(--wc-workspace-row-gap) 6px 0 calc(var(--wc-workspace-inset) + var(--wc-workspace-icon-width) + var(--wc-workspace-name-gap));
   color: var(--wc-muted); font-size: 10px; font-weight: 500; line-height: 14px;
 }
 .workspaces { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 10px; -webkit-app-region: no-drag; }
 /* A bar here would narrow the rows; the list still scrolls by wheel. */
 .workspaces::-webkit-scrollbar { display: none; }
-.workspace { display: flex; align-items: center; height: 22px; padding: 0 var(--wc-workspace-inset); font-size: 12px; cursor: pointer; }
-/* The mark is a shadow rather than a border, so choosing a row moves none of its content. */
-.workspace.selected { background: var(--wc-overlay); box-shadow: inset 2px 0 0 var(--wc-accent); }
+.workspace { display: flex; align-items: center; height: 22px; margin: 0 var(--wc-workspace-pill-inset); padding: 0 var(--wc-workspace-inset); font-size: 12px; cursor: pointer; border-radius: 6px; }
+/* Every row carries the pill's inset and radius, so choosing one moves none of its content. */
+.workspace.selected { background: color-mix(in srgb, var(--wc-white) 12%, transparent); }
 /* The slot keeps its width while it is empty, so a row that starts working does not shift its name. */
 .workspace .state { flex: 0 0 var(--wc-workspace-icon-width); color: var(--wc-accent); font-size: 11px; line-height: 1; }
-/* The ungrouped slot starts 3px past the selection mark and ends 2px before the name. */
+/* The working mark centres in its slot, nudged half a pixel to look it. */
 .workspace[data-state=working] .state { text-align: center; translate: -.5px; }
 .workspace[data-state=finished] .state { color: var(--wc-green); }
 .workspace .name, .workspace-group-bar .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -68,7 +69,7 @@ body { background: var(--wc-background); color: var(--wc-foreground); font-famil
 /* The mark for changes hangs on the name: the muted grey, so it says something is waiting without a colour of its own. */
 .workspace .changes { flex: 0 0 auto; margin-left: 4px; color: color-mix(in srgb, var(--wc-muted) 82%, transparent); }
 .workspace .meta { flex: 0 0 auto; max-width: 40%; margin-left: auto; margin-right: 2px; padding-left: 8px; overflow: hidden; color: var(--wc-muted); font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
-.workspace-group-bar { display: flex; gap: var(--wc-workspace-name-gap); align-items: center; height: 22px; padding: 0 6px 0 var(--wc-workspace-inset); color: var(--wc-foreground); font-size: 11px; font-weight: 700; letter-spacing: .02em; cursor: pointer; }
+.workspace-group-bar { display: flex; gap: var(--wc-workspace-name-gap); align-items: center; height: 22px; margin: 0 var(--wc-workspace-pill-inset); padding: 0 6px 0 var(--wc-workspace-inset); color: var(--wc-foreground); font-size: 11px; font-weight: 700; letter-spacing: .02em; cursor: pointer; }
 .workspace-group-rows { --wc-group-indent: 20px; }
 .workspace-group-rows .workspace { padding-left: var(--wc-group-indent); }
 /* A line keeps a pixel of height and sits above the entry it belongs to, so a drag can be aimed at it at all. */
@@ -79,10 +80,10 @@ body { background: var(--wc-background); color: var(--wc-foreground); font-famil
    never take the pointer from each other. */
 .workspace-line::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 6px; }
 .workspace-line.inside::before { top: -6px; left: var(--wc-group-indent); }
-/* A drag drops on the line it hangs over: short inside a group, as wide as the list beside it, and only the line the
-   drag hangs over is drawn. */
-.workspace-line::after { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2px; }
-.workspace-line.inside::after { left: var(--wc-group-indent); }
+/* A drag drops on the line it hangs over: short inside a group, as wide as a row's pill beside it, and only the line
+   the drag hangs over is drawn. */
+.workspace-line::after { content: ''; position: absolute; left: var(--wc-workspace-pill-inset); right: var(--wc-workspace-pill-inset); top: 0; height: 2px; }
+.workspace-line.inside::after { left: calc(var(--wc-group-indent) + var(--wc-workspace-pill-inset)); }
 .workspace-line[data-drop=line]::after { background: var(--wc-accent); }
 /* The cursor of the list. Ctrl+h sets it from the main process, so the browser does not count that press as keyboard
    focus and :focus-visible stays off; the list shows the cursor whenever it holds the keys. */
