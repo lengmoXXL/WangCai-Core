@@ -58,11 +58,10 @@ export async function workspaceSidebar(options: {
   let drawnShape = '';
   let drawnMembers = '';
   const topRows = (rows: WorkspaceRow[]) => rows.filter((row) => !groupOf(row.id));
-  // A missing count reads as Infinity, so the slot comparison stays a number comparison.
-  const rowsAbove = (group: WorkspaceGroup) => group.after ?? Infinity;
   // The place a group is drawn at, by the top-level rows its record counts and no further than the rows there are,
-  // since the list can be shorter than the record says. Drawing a group and dropping near one both read it here.
-  const drawSlot = (group: WorkspaceGroup, top: WorkspaceRow[]) => Math.min(rowsAbove(group), top.length);
+  // since the list can be shorter than the record says; a missing count reads as Infinity, which keeps the comparison
+  // a number one. Drawing a group and dropping near one both read it here.
+  const drawSlot = (group: WorkspaceGroup, count: number) => Math.min(group.after ?? Infinity, count);
   let draggingRow: string | undefined;
   let draggingGroup: string | undefined;
   // A drag is handled once, so the id it carries is taken before any branch below can return early.
@@ -422,17 +421,20 @@ export async function workspaceSidebar(options: {
       // The line counts the rows above it, the dragged one included when it is drawn up there: counting again without
       // it is both the place the row takes and what keeps a row dropped on the line under itself where it is.
       const index = top.slice(0, slot).filter((row) => row.id !== moved).length;
-      // A group at a slot is drawn in front of the row that takes the slot, so each group is told where to stand by the
-      // place it is drawn at: one drawn at the line and recorded after the place the row takes comes up to that place,
-      // so it stays in front of the row, and one drawn at that very place steps down, to open it.
+      // A group keeps the rows it stands between: the dragged row is counted out of the rows above it, and counted
+      // in again only for a group drawn under the line, which the row now stands above. Of the groups drawn at the
+      // line, the ones recorded before the group under it stay in front of the row, and the rest step down.
       const underLineFrom = below === undefined ? groups.length : groups.indexOf(below);
+      const drawn = [...groups].sort((a, b) => drawSlot(a, top.length) - drawSlot(b, top.length));
+      const rank = new Map(drawn.map((group, at) => [group, at]));
       for (const [recorded, group] of groups.entries()) {
-        const at = drawSlot(group, top);
-        // A group is drawn no further than the rows there are, so a record that lands on the line and one that reaches
-        // past the end look alike here: only the record tells them apart.
-        if (recorded < underLineFrom && at === slot && rowsAbove(group) > index) group.after = index;
-        else if (recorded >= underLineFrom && at === index) group.after = index + 1;
+        const at = drawSlot(group, top.length);
+        const under = at > slot || (at === slot && recorded >= underLineFrom);
+        const wasAbove = top.slice(0, at).some((row) => row.id === moved);
+        group.after = at - (wasAbove ? 1 : 0) + (under ? 1 : 0);
       }
+      // Groups that come to one place keep the order they were drawn in, whatever the file order says.
+      groups.sort((a, b) => drawSlot(a, top.length) - drawSlot(b, top.length) || rank.get(a)! - rank.get(b)!);
       takePlace(moved, others[index]?.id);
     });
     return element;
@@ -636,7 +638,7 @@ export async function workspaceSidebar(options: {
     // The line in front of every entry and the one that closes the list.
     for (let slot = 0; slot <= top.length; slot += 1) {
       for (const group of groups) {
-        if (drawSlot(group, top) !== slot) continue;
+        if (drawSlot(group, top.length) !== slot) continue;
         const members = rows.filter((row) => groupOf(row.id)?.id === group.id);
         const lastMember = members[members.length - 1];
         // The row that follows the group's last member: a row filed at the end of the group stands in front of it.

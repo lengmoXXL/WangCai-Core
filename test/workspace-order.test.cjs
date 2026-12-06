@@ -190,7 +190,33 @@ test('workspaces are dragged onto the lines of the list', { timeout: 180000 }, (
   await first.locator('.workspace').first().dragTo(lineAt(page, 0), { targetPosition: onLine });
   await untilReading(() => rowIds(rows), [up, kept[2], out], 'the row took the top of the list');
   await untilReading(() => rowIds(first.locator('.workspace')), [], 'and left the group empty');
-  await untilReading(() => drawnOrder(page), ['row', '甲', 'row', 'row'], 'with the group drawn under the row that went above it');
+  await untilReading(() => drawnOrder(page), ['row', 'row', '甲', 'row'], 'with the group still between the two rows it stood between');
+  assert.deepEqual(errors, []);
+}));
+
+test('a row carried past a group leaves the group between the rows it stood between', { timeout: 180000 }, () => withWindow('wangcai-row-past-group', workspaceLists(), async ({ page, errors }) => {
+  await workspaces(page, 3);
+  const rows = page.locator('.workspaces > .workspace');
+  await makeGroup(page, '甲');
+  await page.getByRole('button', { name: '分组 甲' }).dragTo(await lineBeside(page, rows.nth(1), -1), { targetPosition: onLine });
+  await untilReading(() => drawnOrder(page), ['row', '甲', 'row', 'row'], 'the group stands between the first and the second row');
+  // The last row is carried above the group, which keeps the two rows it stands between and so steps down one.
+  await rows.nth(2).dragTo(lineAt(page, 0), { targetPosition: onLine });
+  await untilReading(() => drawnOrder(page), ['row', 'row', '甲', 'row'], 'the group stays behind the row that went above it');
+  // The same row is carried back under the group, which steps up one again.
+  await rows.first().dragTo(page.locator('.workspaces > :last-child'), { targetPosition: onLine });
+  await untilReading(() => drawnOrder(page), ['row', '甲', 'row', 'row'], 'and stays above the row that went under it');
+  assert.deepEqual(errors, []);
+}));
+
+test('a row dropped on the line under itself leaves groups recorded out of order alone', { timeout: 180000 }, () => withGroupRecords('wangcai-row-own-line', [
+  // 甲 is recorded before 乙 and drawn after it, so 乙 stands above the line in front of 甲 while the file puts it later.
+  { name: '甲', after: 1 },
+  { name: '乙', after: 0 },
+], 2, async ({ page, errors }) => {
+  await untilReading(() => drawnOrder(page), ['乙', 'row', '甲', 'row'], 'each group stands where its record places it');
+  await page.locator('.workspaces > .workspace').first().dragTo(await lineBeforeGroup(page, 1), { targetPosition: onLine });
+  await untilReading(() => drawnOrder(page), ['乙', 'row', '甲', 'row'], 'the row keeps its place, and the groups keep theirs');
   assert.deepEqual(errors, []);
 }));
 
