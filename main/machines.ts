@@ -1,43 +1,67 @@
-import { openMachine, type ConnectionOptions, type Machine, type MachineConnection } from '@lengmoxxl/sdk';
+import { openMachine, type MachineConnection } from '@lengmoxxl/sdk';
+import type { MainContext } from '@lengmoxxl/sdk/channel';
 import type { Agents } from './agent';
 import { withEnvironment } from './environment';
 
-// One connection per machine for the whole app: a plugin that asks for a machine another plugin already
-// holds gets that connection and counts as a holder of it, the last holder to disconnect closes it, and the
-// entry goes with it. Asking while one is still opening waits for that one rather than opening a second.
-const machines = new Map<string, MachineConnection>();
-const opening = new Map<string, Promise<MachineConnection>>();
+// The empty host denotes the local agent. Environments belong to commands, so different profiles can share a node.
+export function connectorOf(agents: Agents): MainContext['connect'] {
+  const connected = new Map<string, MachineConnection>();
+  const opening = new Map<string, { ready: Promise<MachineConnection>; controller: AbortController; waiting: number }>();
 
-export async function connect(options: ConnectionOptions) {
-  options.signal?.throwIfAborted();
-  // What a machine asks its commands to run with is not part of opening the node: each command is handed it, so a
-  // changed value needs no restart and one node per host serves machines that differ.
-  const { env, ...connection } = options;
-  const target = options.type === 'ssh' ? `ssh:${options.host}` : `local:${options.binary ?? 'wangcai'}`;
-  const held = machines.get(target);
-  if (held) {
-    held.retain();
-    return env ? withEnvironment(held, env) : held;
+  async function open(host: string, signal: AbortSignal) {
+    const node = await openMachine(host
+      ? { type: 'ssh', host, agent: agents.ssh, signal }
+      : { type: 'local', binary: await agents.local(), signal });
+    // The last caller can leave between SDK readiness and this continuation.
+    if (signal.aborted) {
+      node.disconnect();
+      throw signal.reason;
+    }
+    connected.set(host, node);
+    node.onState(({ status }) => {
+      if (status === 'disconnected' && connected.get(host) === node) connected.delete(host);
+    });
+    return node;
   }
-  const joined = opening.get(target);
-  const flight = joined ?? (async () => {
-    const machine = await openMachine(connection);
-    machines.set(target, machine);
-    machine.onState((state) => { if (state.status === 'disconnected' && machines.get(target) === machine) machines.delete(target); });
-    return machine;
-  })();
-  opening.set(target, flight);
-  try {
-    const machine = await flight;
-    if (joined) machine.retain();
-    return env ? withEnvironment(machine, env) : machine;
-  } finally {
-    if (!joined) opening.delete(target);
-  }
+
+  return async ({ host = '', env }, signal) => {
+    signal?.throwIfAborted();
+    const retain = (node: MachineConnection) => {
+      node.retain();
+      return env ? withEnvironment(node, env) : node;
+    };
+    const held = connected.get(host);
+    if (held) return retain(held);
+
+    let pending = opening.get(host);
+    if (!pending) {
+      const controller = new AbortController();
+      pending = { controller, ready: open(host, controller.signal), waiting: 0 };
+      opening.set(host, pending);
+    }
+    pending.waiting++;
+    let cancel: (() => void) | undefined;
+    try {
+      let ready = pending.ready;
+      if (signal) {
+        const cancelled = new Promise<never>((_, reject) => {
+          cancel = () => reject(new Error('Connection cancelled'));
+          signal.addEventListener('abort', cancel, { once: true });
+        });
+        ready = Promise.race([ready, cancelled]);
+      }
+      const node = await ready;
+      signal?.throwIfAborted();
+      return retain(node);
+    } finally {
+      if (cancel) signal?.removeEventListener('abort', cancel);
+      // The pool owns the opening reference until each caller has taken its own or cancelled.
+      if (--pending.waiting === 0) {
+        opening.delete(host);
+        const node = connected.get(host);
+        if (node) node.disconnect();
+        else pending.controller.abort();
+      }
+    }
+  };
 }
-
-/** How a machine is named where one is asked for — a plugin's `connect`, a binding's `exec` — read as the connection it
- * takes: an ssh host, or the machine Core runs on, with the agent put there first where it is missing. */
-export const connectorOf = (agents: Agents) => async (machine: Pick<Machine, 'host' | 'env'>, signal?: AbortSignal) => connect(machine.host
-  ? { type: 'ssh', host: machine.host, agent: agents.ssh, env: machine.env, signal }
-  : { type: 'local', binary: await agents.local(), env: machine.env, signal });

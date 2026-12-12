@@ -45,11 +45,12 @@ test('a plugin stylesheet reaches the pages of its own plugin and nothing else',
 }));
 
 test('a plugin stylesheet stays the file it is, with what leads a stylesheet still leading it', { timeout: 180000 }, () => {
-  // Three sheets that are not plain ASCII: the bytes only stay themselves if each is served as it was written.
+  // Scoping must preserve the encoding and byte order of the original sheet.
   const sheets = {
     latin: { lead: Buffer.from('@charset "ISO-8859-1";'), rules: Buffer.from('\n.shared::after { content: "café"; }\n', 'latin1') },
     bom: { lead: Buffer.from([0xef, 0xbb, 0xbf]), rules: Buffer.from('.shared::after { content: "café"; }\n') },
     wide: { lead: Buffer.from([0xff, 0xfe]), rules: Buffer.from('\n.shared::after { content: "café"; }\n', 'utf16le') },
+    big: { lead: Buffer.from([0xfe, 0xff]), rules: Buffer.from('\n.shared::after { content: "café"; }\n', 'utf16le').swap16() },
   };
   const pageUi = (id) => `export const title = ${JSON.stringify(id)};
 export function mount() {}
@@ -65,7 +66,7 @@ export function open(context) { context.host.tabs({ id: ${JSON.stringify(id)}, t
       // The page loads it as a file of the plugin's own, which is what a relative url() in it is read against.
       const href = await page.locator(`link[rel=stylesheet][href$="/${id}/ui.css"]`).getAttribute('href');
       const served = Buffer.from(await page.evaluate(async (url) => [...new Uint8Array(await (await fetch(url)).arrayBuffer())], href));
-      const written = (text) => Buffer.from(text, id === 'wide' ? 'utf16le' : 'utf8');
+      const written = (text) => id === 'big' ? Buffer.from(text, 'utf16le').swap16() : Buffer.from(text, id === 'wide' ? 'utf16le' : 'utf8');
       const scope = written(`@scope ([data-plugin-scope="${id}"]) {`);
       const close = written('}');
       assert.deepEqual(served.subarray(0, lead.length), lead, `${id}: what leads the sheet stays first, as the bytes it is`);

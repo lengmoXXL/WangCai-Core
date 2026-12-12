@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { withHome, withWindow } = require('@lengmoxxl/wangcai-testkit');
-const { drawnOrder, firstInsideLine, groupNames, lineAt, lineBeside, lineBeforeGroup, makeGroup, onLine, rowId, rowIds, storedGroupNames, untilReading, watch, withGroupRecords, workspaceLists, workspaces } = require('./core-ui.cjs');
+const { drawnOrder, firstInsideLine, groupNames, lineAt, lineBeside, lineBeforeGroup, makeGroup, mockWorkspace, mockWorkspaceRow, onLine, rowId, rowIds, storedGroupNames, untilReading, watch, withGroupRecords, workspaceLists, workspaces } = require('./core-ui.cjs');
 
 test('a group is made, renamed, folded, moved and remembered', { timeout: 180000 }, () => withHome('wangcai-groups', workspaceLists(), async ({ home, open }) => {
   let { page, close } = await open();
@@ -295,5 +295,59 @@ test('a group recorded past the end of the list is drawn at its end', { timeout:
   { name: '远', after: 9 },
 ], 3, async ({ page, errors }) => {
   await untilReading(() => drawnOrder(page), ['row', 'row', 'row', '远'], 'the group stands after every row');
+  assert.deepEqual(errors, []);
+}));
+
+test('a top-level drop respects the order of workspace providers', { timeout: 180000 }, () => withWindow('wangcai-row-provider-order', {
+  workspaces: [
+    mockWorkspace({ rows: ['a1', 'a2'].map(mockWorkspaceRow) }),
+    mockWorkspace({ id: 'workspace-z', rows: ['b1', 'b2'].map(mockWorkspaceRow) }),
+  ],
+  tabs: [],
+}, async ({ page, errors }) => {
+  const rows = page.locator('.workspaces > .workspace');
+  const first = page.locator('.workspace[data-workspace="a1"]');
+  const group = page.getByRole('button', { name: '分组 甲' });
+  await rows.last().waitFor();
+  assert.deepEqual(await rowIds(rows), ['a1', 'a2', 'b1', 'b2']);
+  await makeGroup(page, '甲');
+  await group.dragTo(await lineBeside(page, rows.nth(3), -1), { targetPosition: onLine });
+  await untilReading(() => drawnOrder(page), ['row', 'row', 'row', '甲', 'row'], 'the group starts between the second provider’s rows');
+  await first.dragTo(await lineBeside(page, rows.nth(3), -1), { targetPosition: onLine });
+  assert.deepEqual(await drawnOrder(page), ['row', 'row', 'row', '甲', 'row'], 'an unreachable drop leaves the group where it was');
+  assert.deepEqual(await rowIds(rows), ['a1', 'a2', 'b1', 'b2']);
+
+  await group.dragTo(await lineBeside(page, rows.nth(2), -1), { targetPosition: onLine });
+  await untilReading(() => drawnOrder(page), ['row', 'row', '甲', 'row', 'row'], 'the group is now between the providers');
+  await first.dragTo(await lineBeforeGroup(page, 0), { targetPosition: onLine });
+  await untilReading(() => rowIds(rows), ['a2', 'a1', 'b1', 'b2'], 'the drop can reach the end of its own provider');
+  assert.deepEqual(await drawnOrder(page), ['row', 'row', '甲', 'row', 'row']);
+  assert.deepEqual(errors, []);
+}));
+
+test('a drop within a group respects provider order before changing membership', { timeout: 180000 }, () => withWindow('wangcai-group-providers', {
+  workspaces: [
+    mockWorkspace({ rows: ['a1', 'a2', 'a3'].map(mockWorkspaceRow) }),
+    mockWorkspace({ id: 'workspace-z', rows: ['b1', 'b2'].map(mockWorkspaceRow) }),
+  ],
+  tabs: [],
+}, async ({ page, errors }) => {
+  const row = (id) => page.locator(`.workspace[data-workspace="${id}"]`);
+  const members = page.locator('.workspace-group .workspace');
+  const lines = page.locator('.workspace-line.inside');
+  await row('b2').waitFor();
+  await makeGroup(page, '甲');
+  for (const id of ['b1', 'b2']) {
+    await row(id).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: '移入 甲', exact: true }).click();
+  }
+  await untilReading(() => rowIds(members), ['b1', 'b2'], 'the group holds the second provider');
+  await row('a1').dragTo(lines.nth(1), { targetPosition: onLine });
+  assert.deepEqual(await rowIds(members), ['b1', 'b2'], 'an invalid drop leaves a1 outside');
+  await row('a2').dragTo(lines.first(), { targetPosition: onLine });
+  await untilReading(() => rowIds(members), ['a2', 'b1', 'b2'], 'a2 can go before the second provider');
+  await row('a1').dragTo(lines.nth(1), { targetPosition: onLine });
+  await untilReading(() => rowIds(members), ['a2', 'a1', 'b1', 'b2'], 'a1 reaches the boundary beside a2');
+  assert.deepEqual(await rowIds(page.locator('.workspaces > .workspace')), ['a3']);
   assert.deepEqual(errors, []);
 }));

@@ -1,8 +1,8 @@
 const assert = require('node:assert/strict');
-const { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
-const { tmpdir } = require('node:os');
+const { mkdirSync, readFileSync, writeFileSync } = require('node:fs');
 const { dirname, join } = require('node:path');
 const { until, withHome } = require('@lengmoxxl/wangcai-testkit');
+const { plugin } = require('./plugin.cjs');
 
 // What a case does to the window's own chrome.
 //
@@ -24,21 +24,6 @@ const openView = async (page, name) => {
 
 const viewTabs = (page) => page.locator('.sidebar-tab:visible');
 const closeView = (page) => page.locator('.sidebar-tab:has([aria-selected=true]) .close-tab').click();
-
-// The plugins a case launches are mocks: the real ones live in repositories of their own. They are written under one
-// directory per run, which this process removes when it ends.
-let fixtures;
-const plugin = (id, files, keys) => {
-  fixtures ??= mkdtempSync(join(tmpdir(), 'wangcai-mock-'));
-  const directory = join(fixtures, id);
-  mkdirSync(directory, { recursive: true });
-  // Core loads a plugin from its main.cjs, so one that only draws a view activates nothing; the keys a case gives it
-  // are declared there beside `activate`.
-  const main = `${files['main.cjs'] ?? 'exports.activate = () => {};\n'}${keys ? `exports.keys = ${JSON.stringify(keys)};\n` : ''}`;
-  for (const [name, text] of Object.entries({ ...files, 'main.cjs': main })) writeFileSync(join(directory, name), text);
-  return { id, directory };
-};
-process.once('exit', () => { if (fixtures) rmSync(fixtures, { recursive: true, force: true }); });
 
 // A sidebar view whose tab panel draws nothing by default: a case opens it to give the tab strip something to order.
 //

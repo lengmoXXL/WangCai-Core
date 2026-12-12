@@ -3,7 +3,7 @@ const { existsSync, readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { test } = require('node:test');
 const { until, withWindow } = require('@lengmoxxl/wangcai-testkit');
-const { plugin } = require('./core-ui.cjs');
+const { plugin } = require('./plugin.cjs');
 
 // A machine's variables are handed to each command rather than to the node it runs out of, so this plugin asks for
 // both kinds of command — a process and a session — and writes what they report where the case can read it.

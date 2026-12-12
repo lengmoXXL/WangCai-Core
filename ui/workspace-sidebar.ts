@@ -3,6 +3,8 @@ import type { Dispose } from '@lengmoxxl/sdk/channel';
 import type { WorkspaceGroup } from '@lengmoxxl/sdk/bridge';
 import { call } from './bridge';
 import { clampMenu, clearDrop, dragSource, onDragLeave } from './layout';
+import { workspaceOrder, type WorkspaceTarget, type WorkspaceGroupEntry } from './workspace-order';
+
 // A div with a role is not a button, so it answers a click and the keys a button would.
 const onActivate = (element: HTMLElement, action: () => void) => {
   element.onclick = action;
@@ -13,7 +15,6 @@ const onActivate = (element: HTMLElement, action: () => void) => {
   };
 };
 
-type RenameTarget = { kind: 'workspace' | 'group'; id: string };
 
 /** What a provider reports in the `git` of a `workspace-git` payload, as the `@lengmoxxl/sdk` README describes it. */
 type WorkspaceGit = { branch: string; ahead: number; behind: number; dirty: boolean };
@@ -24,7 +25,6 @@ interface WorkspaceTabs {
   rebind(id: string): void;
   /** The tabs whose workspace is not among these ids are closed. */
   closeGone(ids: string[]): void;
-  /** The tab state is written down and drawn around the workspace in front. */
   settle(id: string | undefined): void;
   /** The keys go to this page, else to the tab in front, else to the page in the main pane. */
   takeKeys(page?: HTMLElement): void;
@@ -42,31 +42,25 @@ export async function workspaceSidebar(options: {
   const element = document.createElement('aside');
   element.className = 'desktop-sidebar sidebar-left';
   const rowsByProvider = new Map(providers.map((id) => [id, [] as WorkspaceRow[]]));
-  const providerOf = (id: string) => providers.find((provider) => rowsByProvider.get(provider)!.some((row) => row.id === id));
-  const groups = await call<WorkspaceGroup[]>('groups');
+  const servedRows = () => [...rowsByProvider.values()].flat();
+  const workspaceOf = (id: string | undefined) => {
+    if (id === undefined) return;
+    for (const [provider, rows] of rowsByProvider) {
+      const row = rows.find((row) => row.id === id);
+      if (row) return { provider, row };
+    }
+  };
+  let groups = await call<WorkspaceGroup[]>('groups');
   // The workspace in front.
   let active: string | undefined;
   // The front the provider last reported, which can arrive before the rows that hold it do.
   let reported: string | undefined;
-  // A group only decides which workspaces sit together.
-  const groupOf = (id: string) => groups.find((group) => group.workspaces.includes(id));
-  const groupById = (id: string) => groups.find((group) => group.id === id);
-  const servedRows = () => providers.flatMap((provider) => rowsByProvider.get(provider)!);
+  const groupById = (id: string | undefined) => groups.find((group) => group.id === id);
   // What the list is made of, with what an agent reports left out: a status flip changes a row, not the list.
   const shapeOf = (rows: WorkspaceRow[]) => JSON.stringify(rows.map(({ status, ...rest }) => rest));
-  const membersOf = (rows: WorkspaceRow[]) => JSON.stringify(rows.map((row) => row.id));
   let drawnShape = '';
-  let drawnMembers = '';
-  const topRows = (rows: WorkspaceRow[]) => rows.filter((row) => !groupOf(row.id));
-  // The place a group is drawn at, by the top-level rows its record counts and no further than the rows there are,
-  // since the list can be shorter than the record says; a missing count reads as Infinity, which keeps the comparison
-  // a number one. Drawing a group and dropping near one both read it here.
-  const drawSlot = (group: WorkspaceGroup, count: number) => Math.min(group.after ?? Infinity, count);
-  let draggingRow: string | undefined;
-  let draggingGroup: string | undefined;
-  // A drag is handled once, so the id it carries is taken before any branch below can return early.
-  const takenRow = () => { const id = draggingRow!; draggingRow = undefined; return id; };
-  const takenGroup = () => { const id = draggingGroup!; draggingGroup = undefined; return id; };
+  let drawnIds: string[] = [];
+  let dragging: WorkspaceTarget | undefined;
   const heading = document.createElement('h2');
   heading.id = 'workspace-heading';
   heading.className = 'workspace-heading';
@@ -103,9 +97,9 @@ export async function workspaceSidebar(options: {
   renameDialog.append(renameInput, renameNote, renameActions);
   renameScrim.append(renameDialog);
   root.append(renameScrim);
-  let renameTarget: RenameTarget | undefined;
+  let renameTarget: WorkspaceTarget | undefined;
   const hideRename = () => { renameScrim.hidden = true; renameTarget = undefined; };
-  const openRename = (target: RenameTarget) => {
+  const openRename = (target: WorkspaceTarget) => {
     renameTarget = target;
     const forGroup = target.kind === 'group';
     renameDialog.setAttribute('aria-label', forGroup ? '重命名分组' : '重命名工作区');
@@ -113,7 +107,7 @@ export async function workspaceSidebar(options: {
     renameInput.placeholder = forGroup ? '' : '留空则恢复默认名字';
     renameInput.value = forGroup
       ? groupById(target.id)!.name
-      : servedRows().find((row) => row.id === target.id)?.label ?? '';
+      : workspaceOf(target.id)?.row.label ?? '';
     renameNote.textContent = '';
     renameScrim.hidden = false;
     renameInput.focus();
@@ -135,7 +129,7 @@ export async function workspaceSidebar(options: {
         }
         renameGroup(target.id, name);
       } else {
-        const provider = providerOf(target.id);
+        const provider = workspaceOf(target.id)?.provider;
         if (!provider) return;
         await call('request', provider, 'workspace-rename', { id: target.id, name: renameInput.value });
         await refreshRows();
@@ -167,8 +161,7 @@ export async function workspaceSidebar(options: {
     const at = { left: event.clientX, top: event.clientY };
     const target = event.target as Element;
     const menuRow = target.closest<HTMLElement>('.workspace')?.dataset.workspace;
-    // A row inside a group answers as a row, so the group is only asked when no row was hit.
-    const menuGroup = menuRow === undefined ? target.closest<HTMLElement>('.workspace-group')?.dataset.group : undefined;
+    const menuGroup = target.closest<HTMLElement>('.workspace-group')?.dataset.group;
     rowMenu.replaceChildren();
     rowMenu.style.left = `${at.left}px`;
     rowMenu.style.top = `${at.top}px`;
@@ -181,9 +174,23 @@ export async function workspaceSidebar(options: {
       button.onclick = action;
       return button;
     };
-    // A row's menu acts on that row, a group's menu on that group, and what can be opened belongs to the space
-    // around them.
-    if (menuRow === undefined && menuGroup === undefined) {
+    if (menuRow !== undefined) {
+      items.push(entry('重命名', () => { hideRowMenu(); openRename({ kind: 'workspace', id: menuRow }); }));
+      if (menuGroup !== undefined) items.push(entry('移出分组', () => { hideRowMenu(); fileRow(menuRow); }));
+      for (const other of groups) {
+        if (other.id !== menuGroup) items.push(entry(`移入 ${other.name}`, () => { hideRowMenu(); fileRow(menuRow, other.id); }));
+      }
+      items.push(entry('关闭工作区', () => {
+        const provider = workspaceOf(menuRow)?.provider;
+        hideRowMenu();
+        if (provider) void call('request', provider, 'workspace-close', { id: menuRow }).then(refreshRows).catch(console.error);
+      }));
+    } else if (menuGroup !== undefined) {
+      items.push(
+        entry('重命名分组', () => { hideRowMenu(); openRename({ kind: 'group', id: menuGroup }); }),
+        entry('删除分组', () => { hideRowMenu(); removeGroup(menuGroup); }),
+      );
+    } else {
       for (const provider of providers) {
         let menuItems: WorkspaceMenuItem[];
         try {
@@ -214,31 +221,13 @@ export async function workspaceSidebar(options: {
           items.push(button);
         }
       }
-      // A group gathers workspaces, so with no workspace at all there is nothing to make one for.
       if (servedRows().length > 0) items.push(entry('新建分组', () => { hideRowMenu(); createGroup(); }));
-    } else if (menuGroup !== undefined) {
-      items.push(
-        entry('重命名分组', () => { hideRowMenu(); openRename({ kind: 'group', id: menuGroup }); }),
-        entry('删除分组', () => { hideRowMenu(); removeGroup(menuGroup); }),
-      );
-    } else if (menuRow !== undefined) {
-      const rowGroup = groupOf(menuRow);
-      items.push(entry('重命名', () => { hideRowMenu(); openRename({ kind: 'workspace', id: menuRow }); }));
-      if (rowGroup) items.push(entry('移出分组', () => { hideRowMenu(); fileRow(menuRow); }));
-      for (const other of groups) {
-        if (other.id !== rowGroup?.id) items.push(entry(`移入 ${other.name}`, () => { hideRowMenu(); fileRow(menuRow, other.id); }));
+      if (!items.length) {
+        const empty = document.createElement('p');
+        empty.className = 'menu-empty';
+        empty.textContent = '没有可用的工作区';
+        items.push(empty);
       }
-      items.push(entry('关闭工作区', () => {
-        const provider = providerOf(menuRow);
-        hideRowMenu();
-        if (provider) void call('request', provider, 'workspace-close', { id: menuRow }).then(refreshRows).catch(console.error);
-      }));
-    }
-    if (!items.length) {
-      const empty = document.createElement('p');
-      empty.className = 'menu-empty';
-      empty.textContent = '没有可用的工作区';
-      items.push(empty);
     }
     rowMenu.replaceChildren(...items);
     clampMenu(rowMenu, at);
@@ -252,60 +241,59 @@ export async function workspaceSidebar(options: {
   /** A plugin whose views are sidebar tabs has no page in the main pane: Core keeps it hidden. */
   const pageOf = (provider: string) => document.querySelector<HTMLElement>(`.desktop-main [data-plugin="${provider}"]:not([hidden])`) ?? undefined;
 
-  // The keys follow the workspace in front: `settle` only puts the tabs back in order, which it also does when the rows
-  // change. They go to the page the provider draws, ahead of the tab in front of the sidebar.
-  const bringForward = (id: string) => {
-    const provider = providerOf(id);
-    if (!provider) return;
-    active = id;
+  // Selecting a workspace hands focus to its page. Redrawing the same list must leave focus alone.
+  const bringForward = ({ provider, row }: { provider: string; row: WorkspaceRow }) => {
+    active = row.id;
     // Looking at a workspace is what clears the completion it reported, and only that one.
-    if (servedRows().find((row) => row.id === id)?.status === 'finished') acknowledged.add(id);
-    tabs.rebind(id);
+    if (row.status === 'finished') acknowledged.add(row.id);
+    tabs.rebind(row.id);
     showRows();
-    tabs.settle(active);
+    tabs.settle(row.id);
     tabs.takeKeys(pageOf(provider));
   };
   const selectWorkspace = (id: string) => {
-    const provider = providerOf(id);
-    if (!provider) return;
+    const workspace = workspaceOf(id);
+    if (!workspace) return;
     reported = id;
-    bringForward(id);
-    void call('request', provider, 'workspace-select', { id }).catch(console.error);
+    bringForward(workspace);
+    void call('request', workspace.provider, 'workspace-select', { id }).catch(console.error);
   };
 
-  const refreshRows = async () => {
-    // The window is going away: a plugin that already disposed itself is not a failed refresh.
-    if (closing()) return;
-    // What the rows said before this pull: the only way to tell a status that moved from one that did not.
+  let refreshRevision = 0;
+  const refreshWaiters: { resolve(): void; reject(error: unknown): void }[] = [];
+  const pullRows = async (revision: number) => {
     const previous = new Map(servedRows().map((row) => [row.id, row.status ?? 'idle']));
+    const replies = new Map<string, WorkspaceRow[]>();
     for (const provider of providers) {
       try {
-        rowsByProvider.set(provider, await call<WorkspaceRow[]>('request', provider, 'workspaces'));
+        replies.set(provider, await call<WorkspaceRow[]>('request', provider, 'workspaces'));
       } catch (error) {
         // A provider that cannot answer keeps the rows it had: a lost reply must not close its workspaces.
         if (!closing()) console.error(error);
       }
+      if (revision !== refreshRevision || closing()) return;
     }
-    if (closing()) return;
+    for (const [provider, rows] of replies) rowsByProvider.set(provider, rows);
     const rows = servedRows();
     const ids = rows.map((row) => row.id);
     tabs.closeGone(ids);
-    const front = rows.find((row) => row.id === reported) ?? rows.find((row) => row.id === active);
+    const front = workspaceOf(reported) ?? workspaceOf(active);
     if (!front) {
       // The old sidebar still holds the closed row and its neighbors in display order.
-      const previousRows = [...workspaceList.querySelectorAll<HTMLElement>('.workspace')];
+      const previousRows = listLines('.workspace');
       const at = previousRows.findIndex((row) => row.dataset.workspace === active);
-      const canSelect = (row: HTMLElement) => row.offsetParent !== null && ids.some((id) => id === row.dataset.workspace);
+      const present = new Set(ids);
+      const canSelect = (row: HTMLElement) => isVisibleLine(row) && present.has(row.dataset.workspace!);
       const neighbor = at < 0 ? undefined
         : previousRows.slice(at + 1).find(canSelect) ?? previousRows.slice(0, at).reverse().find(canSelect);
-      const next = neighbor?.dataset.workspace ?? rows[0]?.id;
+      const next = neighbor?.dataset.workspace ?? ids[0];
       if (next !== undefined) {
         selectWorkspace(next);
         return;
       }
       active = undefined;
-    } else if (front.id !== active) {
-      bringForward(front.id);
+    } else if (front.row.id !== active) {
+      bringForward(front);
       return;
     }
     // Nothing but a reported status moved: its row is patched in place.
@@ -314,12 +302,23 @@ export async function workspaceSidebar(options: {
       for (const row of rows) if ((row.status ?? 'idle') !== previous.get(row.id)) patchState(row);
       return;
     }
-    // The list itself changed: it is drawn again, and the tab in front is re-selected only when the workspaces
-    // that exist, or the order they stand in, moved — the rest of a row is not what a tab stands on.
-    const members = membersOf(rows);
-    const sameMembers = members === drawnMembers;
-    showRows();
-    if (!sameMembers) tabs.settle(active);
+    // Renames and status updates must not reselect the active tab.
+    const sameOrder = ids.length === drawnIds.length && ids.every((id, at) => id === drawnIds[at]);
+    showRows(rows, shape);
+    if (!sameOrder) tabs.settle(active);
+  };
+
+  const refreshRows = () => {
+    if (closing()) return Promise.resolve();
+    const revision = ++refreshRevision;
+    const completed = new Promise<void>((resolve, reject) => refreshWaiters.push({ resolve, reject }));
+    // Menu actions can depend on the latest rows even if the pull they started gets superseded.
+    const takeWaiters = () => revision === refreshRevision ? refreshWaiters.splice(0) : [];
+    void pullRows(revision).then(
+      () => { for (const waiter of takeWaiters()) waiter.resolve(); },
+      (error) => { for (const waiter of takeWaiters()) waiter.reject(error); },
+    );
+    return completed;
   };
 
   const saveGroupsAndDraw = () => {
@@ -356,88 +355,10 @@ export async function workspaceSidebar(options: {
     openRename({ kind: 'group', id: group.id });
   };
 
-  // A line a drag drops on: it marks itself while a drag hangs over it, and hands the drop to the action it carries.
-  const dropLine = (className: string, accepts: () => boolean, drop: () => void) => {
-    const element = document.createElement('div');
-    element.className = className;
-    element.setAttribute('role', 'presentation');
-    element.ondragover = (event) => {
-      if (!accepts()) return;
-      event.preventDefault();
-      element.dataset.drop = 'line';
-    };
-    onDragLeave(element);
-    element.ondrop = (event) => {
-      event.preventDefault();
-      clearDrop(workspaceList);
-      drop();
-    };
-    return element;
-  };
-  // A dropped row takes the place its line showed: it joins the group the place belongs to, if any, and its provider
-  // is asked for that place as far as the provider's own order allows.
-  const takePlace = (moved: string, before: string | undefined, group?: WorkspaceGroup) => {
-    fileRow(moved, group?.id);
-    // A row dropped on the line in front of itself already stands there, and a provider need not know that.
-    if (before === moved) return;
-    const provider = providerOf(moved)!;
-    if (before !== undefined && providerOf(before) !== provider) return;
-    void call('request', provider, 'workspace-move', before === undefined ? { id: moved } : { id: moved, before }).then(refreshRows).catch(console.error);
-  };
-  // The line under a group's bar, in front of each of its rows, and after the last.
-  const groupLine = (group: WorkspaceGroup, before: string | undefined) =>
-    dropLine('workspace-line inside', () => draggingRow !== undefined, () => takePlace(takenRow(), before, group));
-  // The line between two entries of the list, and the one that closes it.
-  const listLine = (options: { slot: number; below?: WorkspaceGroup; last?: boolean }) => {
-    const { slot, below, last = false } = options;
-    // A row stands at the end of the list only when no provider after its own still has a top-level row.
-    const endsTheList = (id: string) => {
-      const provider = providerOf(id)!;
-      return providers.slice(providers.indexOf(provider) + 1).every((other) => rowsByProvider.get(other)!.every((row) => groupOf(row.id) !== undefined));
-    };
-    // Only a row that can reach the end is dropped on the line that closes the list; a group can always take it.
-    const accepts = () => {
-      if (draggingGroup !== undefined) return true;
-      if (draggingRow === undefined) return false;
-      return !last || endsTheList(draggingRow);
-    };
-    const element = dropLine('workspace-line', accepts, () => {
-      if (draggingGroup !== undefined) {
-        const group = groupById(takenGroup())!;
-        // A group dropped on a line takes the place in front of the entry under it, unless that entry is the group
-        // itself. A line with no entry under it — above a row or closing the list — ends after every group at its
-        // place: the array only orders the groups drawn at one place.
-        if (below !== group) {
-          groups.splice(groups.indexOf(group), 1);
-          groups.splice(below === undefined ? groups.length : groups.indexOf(below), 0, group);
-        }
-        group.after = slot;
-        saveGroupsAndDraw();
-        return;
-      }
-      const moved = takenRow();
-      const top = topRows(servedRows());
-      const others = top.filter((row) => row.id !== moved);
-      // The line counts the rows above it, the dragged one included when it is drawn up there: counting again without
-      // it is both the place the row takes and what keeps a row dropped on the line under itself where it is.
-      const index = top.slice(0, slot).filter((row) => row.id !== moved).length;
-      // A group keeps the rows it stands between: the dragged row is counted out of the rows above it, and counted
-      // in again only for a group drawn under the line, which the row now stands above. Of the groups drawn at the
-      // line, the ones recorded before the group under it stay in front of the row, and the rest step down.
-      const underLineFrom = below === undefined ? groups.length : groups.indexOf(below);
-      const drawn = [...groups].sort((a, b) => drawSlot(a, top.length) - drawSlot(b, top.length));
-      const rank = new Map(drawn.map((group, at) => [group, at]));
-      for (const [recorded, group] of groups.entries()) {
-        const at = drawSlot(group, top.length);
-        const under = at > slot || (at === slot && recorded >= underLineFrom);
-        const wasAbove = top.slice(0, at).some((row) => row.id === moved);
-        group.after = at - (wasAbove ? 1 : 0) + (under ? 1 : 0);
-      }
-      // Groups that come to one place keep the order they were drawn in, whatever the file order says.
-      groups.sort((a, b) => drawSlot(a, top.length) - drawSlot(b, top.length) || rank.get(a)! - rank.get(b)!);
-      takePlace(moved, others[index]?.id);
-    });
-    return element;
+  const moveRow = (id: string, before?: string) => {
+    const provider = workspaceOf(id)?.provider;
+    if (!provider || before === id) return;
+    void call('request', provider, 'workspace-move', before === undefined ? { id } : { id, before }).then(refreshRows).catch(console.error);
   };
 
   const gitStates = new Map<string, WorkspaceGit | null>();
@@ -500,20 +421,17 @@ export async function workspaceSidebar(options: {
   // alone, l switches to the line under the cursor — which is where the keys go —, h folds the group it sits in, and
   // gg and G are the two ends of the list.
   const LINES = '.workspace, .workspace-group-bar';
-  const visibleLines = () =>
-    [...workspaceList.querySelectorAll<HTMLElement>(LINES)].filter((line) => line.offsetParent !== null);
-  const cursorLine = () =>
-    document.activeElement instanceof HTMLElement ? document.activeElement.closest<HTMLElement>(LINES) : null;
-  const focusedGroup = () => {
-    const id = cursorLine()?.closest<HTMLElement>('.workspace-group')?.dataset.group;
-    return id === undefined ? undefined : groupById(id);
-  };
+  const listLines = (selector = LINES) => [...workspaceList.querySelectorAll<HTMLElement>(selector)];
+  const isVisibleLine = (line: HTMLElement) => line.offsetParent !== null;
+  const visibleLines = (selector?: string) => listLines(selector).filter(isVisibleLine);
+  const cursorLine = () => document.activeElement?.closest<HTMLElement>(LINES);
   // A fold is the bar's own click, which writes it down and draws it where it stands. Folding under the keys takes them
   // to the bar, since the row they were on is the one that went.
   const foldFocusedGroup = (open: boolean) => {
-    const group = focusedGroup();
+    const block = cursorLine()?.closest<HTMLElement>('.workspace-group');
+    const group = groupById(block?.dataset.group);
     if (!group || group.collapsed === !open) return;
-    const bar = workspaceList.querySelector<HTMLElement>(`.workspace-group[data-group="${CSS.escape(group.id)}"] .workspace-group-bar`);
+    const bar = block?.querySelector<HTMLElement>('.workspace-group-bar');
     bar?.click();
     if (!open) bar?.focus();
   };
@@ -559,6 +477,10 @@ export async function workspaceSidebar(options: {
   workspaceList.addEventListener('keydown', onListKeys);
   disposers.push(() => workspaceList.removeEventListener('keydown', onListKeys));
 
+  const dragEntry = (element: HTMLElement, source: WorkspaceTarget) => {
+    dragSource(element, () => { dragging = source; }, () => { dragging = undefined; }, workspaceList);
+  };
+
   const workspaceRow = (row: WorkspaceRow) => {
     const element = document.createElement('div');
     element.className = `workspace${row.id === active ? ' selected' : ''}`;
@@ -588,11 +510,11 @@ export async function workspaceSidebar(options: {
     paint(element, row);
     paintGit(element, gitStates.get(row.id) ?? null);
     onActivate(element, () => selectWorkspace(row.id));
-    dragSource(element, () => { draggingRow = row.id; }, () => { draggingRow = undefined; }, workspaceList);
+    dragEntry(element, { kind: 'workspace', id: row.id });
     return element;
   };
 
-  const groupBlock = (group: WorkspaceGroup, members: WorkspaceRow[], followedBy: string | undefined) => {
+  const groupBlock = ({ group, members }: WorkspaceGroupEntry, groupLine: (index: number) => HTMLElement) => {
     const block = document.createElement('div');
     block.className = 'workspace-group';
     block.setAttribute('role', 'presentation');
@@ -612,7 +534,7 @@ export async function workspaceSidebar(options: {
     const list = document.createElement('div');
     list.className = 'workspace-group-rows';
     list.hidden = group.collapsed;
-    list.append(...members.flatMap((row) => [groupLine(group, row.id), workspaceRow(row)]), groupLine(group, followedBy));
+    list.append(...members.flatMap((row, index) => [groupLine(index), workspaceRow(row)]), groupLine(members.length));
     block.append(bar, list);
     // Folding is the bar's own business: it is written down here and the list it folds is redrawn in place, where the
     // focus is.
@@ -623,59 +545,68 @@ export async function workspaceSidebar(options: {
       bar.setAttribute('aria-expanded', String(!group.collapsed));
     };
     onActivate(bar, fold);
-    dragSource(bar, () => { draggingGroup = group.id; }, () => { draggingGroup = undefined; }, workspaceList);
+    dragEntry(bar, { kind: 'group', id: group.id });
     return block;
   };
 
-  const showRows = () => {
+  const showRows = (rows = servedRows(), shape = shapeOf(rows)) => {
+    drawnShape = shape;
+    drawnIds = rows.map((row) => row.id);
+    const present = new Set(drawnIds);
     // What was said about a workspace no provider serves any more goes before the rows are drawn: an id used again starts
     // out unsaid.
-    for (const id of [...gitStates.keys()]) if (providerOf(id) === undefined) gitStates.delete(id);
-    // A group draws the rows it holds in the order the provider served them, not the order they joined in.
-    const rows = servedRows();
-    const top = topRows(rows);
-    const children: HTMLElement[] = [];
-    // The line in front of every entry and the one that closes the list.
-    for (let slot = 0; slot <= top.length; slot += 1) {
-      for (const group of groups) {
-        if (drawSlot(group, top.length) !== slot) continue;
-        const members = rows.filter((row) => groupOf(row.id)?.id === group.id);
-        const lastMember = members[members.length - 1];
-        // The row that follows the group's last member: a row filed at the end of the group stands in front of it.
-        const followedBy = lastMember === undefined ? undefined : rows[rows.indexOf(lastMember) + 1]?.id;
-        children.push(listLine({ slot, below: group }), groupBlock(group, members, followedBy));
-      }
-      if (slot < top.length) {
-        children.push(listLine({ slot }), workspaceRow(top[slot]));
-      }
-    }
-    children.push(listLine({ slot: top.length, last: true }));
-    workspaceList.replaceChildren(...children);
+    for (const id of gitStates.keys()) if (!present.has(id)) gitStates.delete(id);
+    const order = workspaceOrder(rowsByProvider, groups);
+    const listLine = (index: number, within?: WorkspaceGroupEntry) => {
+      const line = document.createElement('div');
+      line.className = within ? 'workspace-line inside' : 'workspace-line';
+      line.setAttribute('role', 'presentation');
+      line.ondragover = (event) => {
+        if (!dragging || !order.planDrop(dragging, index, within)) return;
+        event.preventDefault();
+        line.dataset.drop = 'line';
+      };
+      onDragLeave(line);
+      line.ondrop = (event) => {
+        const source = dragging;
+        if (!source) return;
+        const apply = order.planDrop(source, index, within);
+        if (!apply) return;
+        const change = apply();
+        event.preventDefault();
+        dragging = undefined;
+        clearDrop(workspaceList);
+        groups = change.groups;
+        if (source.kind === 'workspace') fileRow(source.id, within?.group.id);
+        else saveGroupsAndDraw();
+        if (change.move) moveRow(change.move.id, change.move.before);
+      };
+      return line;
+    };
+    const children = order.entries.flatMap((entry, index) =>
+      [listLine(index), entry.kind === 'group' ? groupBlock(entry, at => listLine(at, entry)) : workspaceRow(entry.row)]);
+    workspaceList.replaceChildren(...children, listLine(order.entries.length));
     turnIfWorking();
-    drawnShape = shapeOf(rows);
-    drawnMembers = membersOf(rows);
   };
 
   disposers.push(window.wangcai.subscribe('workspaces', () => void refreshRows()));
   // A command opens a workspace, or a plugin switches one, without the list being clicked.
   disposers.push(window.wangcai.subscribe('workspace:active', (value) => {
     reported = (value as WorkspaceActive | null)?.workspaceId;
-    if (reported && reported !== active) bringForward(reported);
+    if (!reported || reported === active) return;
+    const workspace = workspaceOf(reported);
+    if (workspace) bringForward(workspace);
   }));
-  // What an agent reports arrives on a topic of its own: the row drawn for that workspace is patched where it
-  // stands, with no list asked for again and no tab told it is in front.
   disposers.push(window.wangcai.subscribe('workspace-status', (value) => {
     const { id, status } = value as { id: string; status: WorkspaceStatus };
-    const provider = providerOf(id);
-    const rows = provider === undefined ? undefined : rowsByProvider.get(provider);
-    const at = rows?.findIndex((row) => row.id === id) ?? -1;
-    if (!rows || at < 0 || (rows[at].status ?? 'idle') === status) return;
-    rows[at] = { ...rows[at], status };
-    patchState(rows[at]);
+    const row = workspaceOf(id)?.row;
+    if (!row || (row.status ?? 'idle') === status) return;
+    row.status = status;
+    patchState(row);
   }));
   disposers.push(window.wangcai.subscribe('workspace-git', (value) => {
     const { id, git } = value as { id: string; git: WorkspaceGit | null };
-    if (providerOf(id) === undefined) return;
+    if (!workspaceOf(id)) return;
     gitStates.set(id, git);
     const element = rowOf(id);
     if (element) paintGit(element, git);
@@ -683,13 +614,13 @@ export async function workspaceSidebar(options: {
   void refreshRows();
 
   const pageInFront = () => {
-    const provider = active === undefined ? undefined : providerOf(active);
+    const provider = workspaceOf(active)?.provider;
     return provider ? pageOf(provider) : undefined;
   };
   /** Brings the workspace this provider serves in front, with the keys in the page it draws there when it draws one; false
    * when it serves none. */
   const reveal = (provider: string) => {
-    if (active !== undefined && providerOf(active) === provider) {
+    if (workspaceOf(active)?.provider === provider) {
       tabs.takeKeys(pageOf(provider));
       return true;
     }
@@ -701,9 +632,9 @@ export async function workspaceSidebar(options: {
 
   /** Puts the keys in the list, on the workspace in front or on the first row drawn; the list itself when it is empty. */
   const takeKeys = () => {
-    const rows = [...workspaceList.querySelectorAll<HTMLElement>('.workspace')].filter((row) => row.offsetParent !== null);
+    const rows = visibleLines('.workspace');
     const row = rows.find((element) => element.dataset.workspace === active) ?? rows[0];
-    if (row) row.focus(); else workspaceList.focus();
+    (row ?? workspaceList).focus();
   };
 
   return { element, reveal, pageInFront, takeKeys };

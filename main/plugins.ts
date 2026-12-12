@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { compileFunction } from 'node:vm';
-import { workspaceAlias, type Profile } from '@lengmoxxl/sdk';
+import { workspaceAlias, type Machine, type Profile, type WorkspaceActive } from '@lengmoxxl/sdk';
 import type { Dispose, MainContext } from '@lengmoxxl/sdk/channel';
 import { pluginsUrl, type PluginEntry, type PluginInfo } from '@lengmoxxl/sdk/bridge';
 import type { Keymap } from './keymap';
@@ -35,48 +35,68 @@ function resolveConfig(schema: unknown, values: unknown, defaults?: unknown): Re
   return settings;
 }
 
+export interface ActiveWorkspace {
+  machine?: Machine;
+  provider?: string;
+}
+
+interface Channel {
+  directory: string;
+  methods: Map<string, (params: any) => unknown>;
+  subscriptions: Map<string, Set<(data: any) => void | Promise<void>>>;
+  dispose?: Dispose;
+}
+
 export async function loadPlugins(options: {
   storageDirectory: string; connect: MainContext['connect']; logs: ReturnType<typeof logsOf>;
   profile: Profile; font?: FontConfig;
   plugins: PluginEntry[]; broadcast: (event: string, data: unknown) => void;
   keymap: Pick<Keymap, 'add' | 'clear'>;
+  workspace: ActiveWorkspace;
 }) {
-  const { storageDirectory, connect, logs, profile, font, plugins: installed, broadcast, keymap } = options;
+  const { storageDirectory, connect, logs, profile, font, plugins: installed, broadcast, keymap, workspace } = options;
   const infos: PluginInfo[] = [];
-  const directories = new Map<string, string>();
-  const handlers = new Map<string, Map<string, (params: any) => unknown>>();
-  const disposers: Dispose[] = [];
-  const channels = new Set<Map<string, Set<(data: any) => void | Promise<void>>>>();
-  // The provider of the workspace in front, which the reserved alias id resolves to.
-  let frontProvider: string | undefined;
+  const channels = new Map<string, Channel>();
+
+  // Key bindings and requests to @workspace must follow the same selection.
+  function selectWorkspace(active?: WorkspaceActive | null, source?: string) {
+    workspace.provider = active ? source : undefined;
+    workspace.machine = active?.machine;
+  }
+
+  async function remove(id: string, channel: Channel) {
+    try { await channel.dispose?.(); } catch (error) { console.error('Plugin cleanup:', error); }
+    channels.delete(id);
+    if (workspace.provider === id) selectWorkspace();
+  }
+
   async function requestPlugin(id: string, method: string, params?: unknown) {
     if (id === workspaceAlias) {
-      if (!frontProvider) throw new Error('No active workspace');
-      id = frontProvider;
+      if (!workspace.provider) throw new Error('No active workspace');
+      id = workspace.provider;
     }
-    const handler = handlers.get(id)?.get(method);
+    const handler = channels.get(id)?.methods.get(method);
     if (!handler) throw new Error(`Unknown plugin method: ${id}/${method}`);
     return handler(params);
   }
+
   async function publish(event: string, data: unknown, source?: string) {
-    if (event === 'workspace:active') frontProvider = data ? source : undefined;
+    if (event === 'workspace:active') selectWorkspace(data as WorkspaceActive | null, source);
     broadcast(event, data);
-    await Promise.all([...channels].flatMap((subscriptions) => [...subscriptions.get(event) ?? []].map(async (callback) => {
+    await Promise.all([...channels.values()].flatMap(({ subscriptions }) => [...subscriptions.get(event) ?? []].map(async (callback) => {
       try { await callback(data); } catch (error) { console.error(`Plugin event ${event}:`, error); }
     })));
   }
-  // Plugins mount in id order, not in the order init.ts lists them: a plugin publishes events as it
-  // mounts, so what one plugin observes must not depend on the config file.
+
+  // Activation can publish events. Keep their order independent of init.ts.
   for (const entry of [...installed].sort((a, b) => a.id.localeCompare(b.id))) {
-    const id = entry.id;
+    const { id, directory } = entry;
     const info: PluginInfo = { id, config: {} };
     infos.push(info);
-    const methods = new Map<string, (params: any) => unknown>();
-    handlers.set(id, methods);
-    const subscriptions = new Map<string, Set<(data: any) => void | Promise<void>>>();
-    channels.add(subscriptions);
+    const channel: Channel = { directory, methods: new Map(), subscriptions: new Map() };
+    const { methods, subscriptions } = channel;
+    channels.set(id, channel);
     try {
-      const directory = entry.directory;
       const filename = join(directory, 'main.cjs');
       if (!existsSync(filename)) throw new Error('Plugin is not installed');
       if (existsSync(join(directory, 'ui.js'))) {
@@ -95,7 +115,7 @@ export async function loadPlugins(options: {
         connect,
         request: requestPlugin as MainContext['request'],
         global: {
-          publish: (topic, data) => publish(topic, data, id),
+          publish: async (topic, data) => { if (channels.has(id)) await publish(topic, data, id); },
           subscribe(topic, callback) {
             let callbacks = subscriptions.get(topic);
             if (!callbacks) subscriptions.set(topic, callbacks = new Set());
@@ -104,7 +124,7 @@ export async function loadPlugins(options: {
           },
         },
         ui: {
-          publish: (topic, data) => { broadcast(`${id}:${topic}`, data); },
+          publish: (topic, data) => { if (channels.has(id)) broadcast(`${id}:${topic}`, data); },
           handle(topic, handler) {
             if (topic.includes(':')) throw new Error(`Plugin method names cannot contain ":": ${topic}`);
             if (methods.has(topic)) throw new Error(`Duplicate plugin method: ${topic}`);
@@ -116,30 +136,24 @@ export async function loadPlugins(options: {
         notify: logs.notifyFor(id),
         host: { dataDirectory, config: { ...profile, ...settings } },
       };
-      const dispose = await module.exports.activate(context);
+      channel.dispose = await module.exports.activate(context) ?? undefined;
       // Read after `activate`, so keys it assigns there are seen.
       keymap.add(id, module.exports.keys);
-      if (dispose) disposers.push(dispose);
-      directories.set(id, directory);
     } catch (error) {
       info.error = error instanceof Error ? error.message : String(error);
       info.ui = undefined;
       info.css = undefined;
-      methods.clear();
-      subscriptions.clear();
+      await remove(id, channel);
       logs.notify(id, 'error', info.error);
     }
   }
   return {
-    plugins: infos, directories, publish,
+    plugins: infos, publish,
+    directory: (id: string) => channels.get(id)?.directory,
     request: requestPlugin,
     async dispose() {
-      for (const dispose of disposers.reverse()) {
-        try { await dispose(); } catch (error) { console.error('Plugin cleanup:', error); }
-      }
-      handlers.clear();
-      channels.clear();
-      // A plugin's keys live only as long as this load of the plugins does.
+      for (const [id, channel] of [...channels].reverse()) await remove(id, channel);
+      selectWorkspace();
       keymap.clear();
     },
   };

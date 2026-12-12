@@ -3,13 +3,23 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Network } from '@lengmoxxl/sdk/bridge';
 import type { KeymapInput } from './keymap';
-import type { PluginSpec } from './wangcai.api';
+import type { FontConfig, PluginSpec } from './wangcai.api';
 
 export interface CoreConfig { theme?: unknown; font?: unknown; network: Network; keymap?: KeymapInput }
 
 type ConfiguredPlugin = PluginSpec & { workspaces: boolean };
 
-const trimmed = (value: unknown) => typeof value === 'string' && value.trim() ? value.trim() : undefined;
+const trimmed = (value: unknown) => typeof value === 'string' ? value.trim() || undefined : undefined;
+
+export function fontOf(input: unknown): FontConfig | undefined {
+  const { family, size, lineHeight } = (input ?? {}) as Record<string, unknown>;
+  const font: FontConfig = {};
+  const name = trimmed(family);
+  if (name) font.family = name;
+  if (typeof size === 'number' && Number.isFinite(size) && size > 0) font.size = size;
+  if (typeof lineHeight === 'number' && Number.isFinite(lineHeight) && lineHeight > 0) font.lineHeight = lineHeight;
+  return Object.keys(font).length ? font : undefined;
+}
 
 // A relative directory is taken from the config directory. The first entry for an id wins.
 function mergePlugins(configDirectory: string, entries: unknown, workspaces: boolean, specs: Map<string, ConfiguredPlugin>) {

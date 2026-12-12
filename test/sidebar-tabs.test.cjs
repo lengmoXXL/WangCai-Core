@@ -1,9 +1,46 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { mkdirSync, readFileSync, writeFileSync } = require('node:fs');
+const { mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
-const { until, withHome } = require('@lengmoxxl/wangcai-testkit');
+const { until, withHome, withWindow } = require('@lengmoxxl/wangcai-testkit');
 const { mockWorkspace, mockWorkspaceRow, openView, plugin, untilTabs, viewPlugin, viewTabs, watch, workspaceLists, workspacePage, workspaces } = require('./core-ui.cjs');
+
+test('a failed open keeps existing tabs subscribed and styled, and the next open can retry', () => {
+  const view = plugin('reader', {
+    'ui.css': '.line { color: rgb(12, 34, 56); }',
+    'ui.js': `
+let attempts = 0;
+export function mount(_container, { global }) {
+  return global.subscribe('update', text => {
+    for (const line of document.querySelectorAll('.line')) line.textContent = text;
+  });
+}
+export function open({ host }) {
+  const id = String(++attempts);
+  if (id === '2') throw new Error('cannot open');
+  host.tabs({ id, title: id, mount(panel) {
+    const line = document.createElement('div');
+    line.className = 'line';
+    panel.append(line);
+    return { dispose: () => line.remove() };
+  } });
+}
+`,
+  });
+  return withWindow('wangcai-open-retry', { tabs: [view] }, async ({ page, errors }) => {
+    await openView(page, 'reader');
+    await untilTabs(page, ['1']);
+    await openView(page, 'reader');
+    await page.locator('.notification.error', { hasText: 'cannot open' }).waitFor();
+    await page.evaluate(() => window.wangcai.call('publish', 'update', 'still here'));
+    const line = page.locator('.sidebar-panel:visible .line');
+    await line.filter({ hasText: 'still here' }).waitFor();
+    assert.equal(await line.evaluate(node => getComputedStyle(node).color), 'rgb(12, 34, 56)');
+    await openView(page, 'reader');
+    await untilTabs(page, ['1', '3']);
+    assert.deepEqual(errors, []);
+  });
+});
 
 test('sidebar tabs can be dragged into a new order', { timeout: 180000 }, () => withHome('wangcai-tab-order', workspaceLists([viewPlugin('files', '文件'), viewPlugin('terminal', '终端')]), async ({ open }) => {
   let { page, close } = await open();
@@ -69,6 +106,7 @@ export function open({ host }, { id, workspaceId }) {
     await input.waitFor();
     assert.deepEqual(await events(), ['mount:front']);
     await until(() => JSON.parse(readFileSync(records, 'utf8')).filter(({ id }) => id === 'unopened').map(({ workspaceId }) => workspaceId).join() === 'w1');
+    utimesSync(records, 1, 1);
 
     await page.getByRole('tab', { name: 'first', exact: true }).click();
     await input.fill('kept');
@@ -78,6 +116,8 @@ export function open({ host }, { id, workspaceId }) {
     await page.locator('.workspace[data-workspace=w1]').click();
     assert.equal(await input.inputValue(), 'kept');
     assert.deepEqual(await events(), ['mount:front', 'mount:first', 'mount:other-workspace']);
+    await page.evaluate(() => window.wangcai.call('tabs'));
+    assert.equal(statSync(records).mtimeMs, 1000, 'a workspace switch does not rewrite unchanged tabs');
 
     await page.getByRole('button', { name: '关闭 unopened', exact: true }).click();
     assert.deepEqual((await events()).slice(-3), ['mount:unopened', 'close:unopened', 'dispose:unopened']);

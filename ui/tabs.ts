@@ -2,6 +2,7 @@ import type { TabContent, TabOptions, TabRecord } from '@lengmoxxl/sdk/channel';
 import { call } from './bridge';
 import { handKeysTo } from './keymap';
 import { clampMenu, dragSource, onDragLeave, type MenuAnchor } from './layout';
+import { disposeSafely, pluginPage } from './plugins';
 
 export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement | undefined) {
   // Scroll events do not bubble, so only a capture-phase listener can see the sidebar panels scroll.
@@ -155,10 +156,10 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
   };
 
   const disposeContent = (content: TabContent) => {
-    try { void Promise.resolve(content.dispose()).catch(console.error); } catch (error) { console.error(error); }
+    void disposeSafely(() => content.dispose());
   };
-  const removeTab = (key: string) => {
-    const tab = tabs.get(key)!;
+  const removeTab = (tab: Tab) => {
+    const { key } = tab;
     // Plugins can keep state from open() in the disposer returned by mount().
     const content = mount(tab);
     try { tab.options.onClose?.(); } catch (error) { console.error(error); }
@@ -167,18 +168,20 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     tab.scopeRoot.remove();
     tabs.delete(key);
     records.delete(key);
+    const scope = tab.workspaceId ?? '';
+    if (selected.get(scope) === key) selected.delete(scope);
   };
   const settle = (activeId: string | undefined) => {
     active = activeId;
     collapsed = false;
-    save();
     const wanted = selectedKey();
     current = tabs.has(wanted) ? wanted : '';
     showSelected();
   };
   const rebindTabs = (id: string) => {
-    for (const tab of orderedTabs()) {
-      if (tab.workspaceId !== undefined) continue;
+    const unbound = [...tabs.values()].filter((tab) => tab.workspaceId === undefined);
+    if (!unbound.length) return;
+    for (const tab of unbound) {
       const key = tab.key;
       const record = records.get(key)!;
       const moved = keyOf(record.plugin, id, record.id);
@@ -189,6 +192,8 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
       rekey(key, moved, { ...record, workspaceId: id });
       if (selected.get('') === key) selected.set(id, moved);
     }
+    selected.delete('');
+    save();
   };
   // A tab whose workspace a provider stopped serving goes with it.
   const closeGoneTabs = (ids: string[]) => {
@@ -196,7 +201,8 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     let changed = false;
     for (const [key, { workspaceId }] of [...records]) {
       if (workspaceId === undefined || present.has(workspaceId)) continue;
-      if (tabs.has(key)) removeTab(key);
+      const tab = tabs.get(key);
+      if (tab) removeTab(tab);
       else if (!knownWorkspaces.has(workspaceId) || !records.delete(key)) continue;
       changed = true;
     }
@@ -208,11 +214,14 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
   const closeTab = (key: string) => {
     const tab = tabs.get(key);
     if (!tab) return;
-    const siblings = orderedTabs().filter((item) => (item.workspaceId ?? '') === (tab.workspaceId ?? '')).map((item) => item.key);
-    const index = siblings.indexOf(key);
-    removeTab(key);
+    const scope = tab.workspaceId ?? '';
+    const siblings = orderedTabs().filter((item) => (item.workspaceId ?? '') === scope);
+    const index = siblings.indexOf(tab);
+    const next = siblings[index - 1] ?? siblings[index + 1];
+    if (next && selected.get(scope) === key) selected.set(scope, next.key);
+    removeTab(tab);
     save();
-    if (current === key) select(siblings[index - 1] ?? siblings[index + 1] ?? '');
+    if (current === key) select(next?.key ?? '');
   };
 
   const open = (plugin: string, options: TabOptions, registration = registeringRestore) => {
@@ -258,19 +267,10 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     close.className = 'close-tab';
     close.textContent = '×';
     close.setAttribute('aria-label', `关闭 ${options.title}`);
-    const panel = document.createElement('section');
-    panel.className = 'sidebar-panel';
+    const { scopeRoot, page: panel } = pluginPage(plugin, 'sidebar-panel');
     panel.hidden = true;
-    panel.dataset.plugin = plugin;
-    // `-1`: a click focuses the pane so its local keys answer, without adding a tab stop.
-    panel.tabIndex = -1;
     panel.setAttribute('role', 'tabpanel');
     panel.setAttribute('aria-label', options.title);
-    // The stylesheet of a plugin is scoped to this element, which holds the panel: what it writes reaches the panel
-    // and everything in it, and nothing outside.
-    const scopeRoot = document.createElement('div');
-    scopeRoot.dataset.pluginScope = plugin;
-    scopeRoot.append(panel);
     const tab: Tab = { key, element, button, panel, scopeRoot, workspaceId, options };
     button.onclick = () => select(tab.key);
     close.onclick = () => closeTab(tab.key);
@@ -328,7 +328,13 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     element: right,
     rebind: rebindTabs,
     closeGone: closeGoneTabs,
-    closeSelected() { closeTab(current); },
+    close(target: unknown) {
+      // A plugin can finish closing a resource after the user has already switched tabs.
+      const record = target as Partial<TabRecord> | null;
+      if (typeof record?.plugin === 'string' && typeof record.id === 'string') {
+        closeTab(keyOf(record.plugin, record.workspaceId, record.id));
+      } else closeTab(current);
+    },
     /** Brings an open tab of this plugin, in the workspace in front, to the front; false when there is none. */
     reveal(plugin: string) {
       const picked = orderedTabs().find((tab) => records.get(tab.key)!.plugin === plugin && inFront(tab));

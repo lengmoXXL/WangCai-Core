@@ -12,7 +12,8 @@
 一个绑定能做三件事：发事件（`{ event, data }`：订阅它的插件、窗口里订阅它的视图都会收到）、调 `commands` 里的函数
 （`{ command, args }`，`commands` 是 `init.ts` 顶层的一张表，名字对应函数），或跑脚本（`{ run }`）。
 
-发 `core:close-tab` 这个事件就关掉当前标签页；发 `core:show-view` 带 `data: { plugin }` 则把那个插件的视图
+发 `core:close-tab` 关掉当前标签页。异步操作完成后要关掉原来的标签页，可以带上 `data: { plugin, id, workspaceId }`，
+目标已关闭就不再处理。发 `core:show-view` 带 `data: { plugin }` 则把那个插件的视图
 切到前台，没开就打开（工作区插件是切到它的工作区），并把焦点交给它。
 窗口是「工作区侧栏、工作区页面、右侧边栏当前标签页」三格一排：发 `core:focus-left` 把焦点交给左边一格，
 发 `core:focus-right` 交给右边一格，没有地方放焦点的那一格跳过，走到头就不再动。
@@ -48,6 +49,7 @@ Core 自带的键位（都是 `global`）：
 | 键 | 作用 |
 | --- | --- |
 | `<leader>w` | 关闭当前标签页 |
+| `<leader>ut` | 选择主题 |
 | `<C-h>` | 焦点左移一格 |
 | `<C-l>` | 焦点右移一格 |
 
@@ -61,7 +63,7 @@ Core 自带的键位（都是 `global`）：
 | `<leader>a` | terminal-agent |
 | `<leader>e` | editor |
 | `<leader>f` | files |
-| `<leader>g` | git |
+| `<leader>gg` | git |
 | `<leader>t` | terminal |
 
 写法不同但按出来一样的（`<Leader>f` 与 `<leader>f`）算同一个序列。

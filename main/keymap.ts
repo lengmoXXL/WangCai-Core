@@ -97,27 +97,26 @@ function entryOf(fields: Record<string, unknown>, commands: Record<string, unkno
  * back to local.
  */
 function layerOf(entries: unknown, commands: Record<string, unknown> | undefined, options: { owner?: string; scope: KeyScope }) {
-  const layer: Entry[] = [];
+  const layer = new Map<string, Entry>();
   const label = options.owner ? `${options.owner} keymap` : 'Keymap';
   for (const [sequence, value] of Object.entries(fieldsOf(entries))) {
     const fields = fieldsOf(value);
     const written = entryOf(fields, commands);
-    if (written) {
-      const scope = fields.global === true ? 'global' : options.scope;
-      const id = `${options.owner ?? 'init.ts'}/${sequence}`;
-      const binding = { id, keys: sequence, desc: written.desc };
-      layer.push({
-        binding: scope === 'local' ? { ...binding, scope, plugin: options.owner } : { ...binding, scope },
-        action: written.action,
-      });
+    if (!written) {
+      const { command } = fields;
+      const kinds = commands ? 'event, command or script' : 'event or script';
+      if (typeof command !== 'string') console.error(`${label} ${sequence} names no ${kinds}`);
+      else if (commands) console.error(`${label} ${sequence} names no command ${command}`);
+      else console.error(`${label} ${sequence}: a plugin's keys name events and scripts, not commands`);
       continue;
     }
-    // One diagnosis per binding, since `entryOf` reports nothing itself.
-    const { command } = fields;
-    const kinds = commands ? 'event, command or script' : 'event or script';
-    if (typeof command !== 'string') console.error(`${label} ${sequence} names no ${kinds}`);
-    else if (commands) console.error(`${label} ${sequence} names no command ${command}`);
-    else console.error(`${label} ${sequence}: a plugin's keys name events and scripts, not commands`);
+    const scope = fields.global === true ? 'global' : options.scope;
+    const id = `${options.owner ?? 'init.ts'}/${sequence}`;
+    const binding = { id, keys: sequence, desc: written.desc };
+    layer.set(id, {
+      binding: scope === 'local' ? { ...binding, scope, plugin: options.owner } : { ...binding, scope },
+      action: written.action,
+    });
   }
   return layer;
 }
@@ -133,36 +132,30 @@ export function keymapOf(input: KeymapInput | undefined, calls: Omit<KeyContext,
   const named = fieldsOf(commands);
   const built = layerOf(defaults, named, { owner: 'core', scope: 'global' });
   const own = layerOf(keys, named, { scope: 'local' });
-  const borrowed: Entry[] = [];
-  // A sequence bound twice within one scope is settled by this order; which scope answers is the window's call.
-  const layers = () => [...built, ...borrowed, ...own];
-  const fire = async (entry: Entry) => {
-    try {
-      if ('event' in entry.action) await calls.publish(entry.action.event, entry.action.data);
-      else await entry.action.run({ ...calls, args: entry.action.args });
-    } catch (error) {
-      console.error(`Keymap ${entry.binding.keys}:`, error);
-    }
-  };
-  const LEADER = '<C-Space>';
+  const borrowed = new Map<string, Entry>();
   return {
     payload: () => ({
-      leader: typeof leader === 'string' && leader ? leader : LEADER,
+      leader: typeof leader === 'string' && leader ? leader : '<C-Space>',
       // Undefined when init.ts sets none, since the engine's own default is the only place the wait is decided.
       timeout: typeof timeout === 'number' && timeout > 0 ? timeout : undefined,
-      bindings: layers().map((entry) => entry.binding),
+      bindings: [...built.values(), ...borrowed.values(), ...own.values()].map(entry => entry.binding),
     }),
     async run(id) {
-      // The window matched this binding and handed over its id; running it here runs a script in the same process as
-      // the module it came from, and publishes an event from this process.
-      const entry = layers().find((candidate) => candidate.binding.id === id);
-      if (entry) await fire(entry);
+      const entry = built.get(id) ?? borrowed.get(id) ?? own.get(id);
+      if (!entry) return;
+      const { action, binding } = entry;
+      try {
+        if ('event' in action) await calls.publish(action.event, action.data);
+        else await action.run({ ...calls, args: action.args });
+      } catch (error) {
+        console.error(`Keymap ${binding.keys}:`, error);
+      }
     },
     add(owner, entries) {
-      borrowed.push(...layerOf(entries, undefined, { owner, scope: 'local' }));
+      for (const [id, entry] of layerOf(entries, undefined, { owner, scope: 'local' })) borrowed.set(id, entry);
     },
     clear() {
-      borrowed.length = 0;
+      borrowed.clear();
     },
   };
 }
