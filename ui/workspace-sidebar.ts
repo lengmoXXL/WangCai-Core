@@ -250,7 +250,7 @@ export async function workspaceSidebar(options: {
   disposers.push(() => document.removeEventListener('keydown', escapeOverlays));
 
   /** A plugin whose views are sidebar tabs has no page in the main pane: Core keeps it hidden. */
-  const pageOf = (provider: string) => document.querySelector<HTMLElement>(`.desktop-main > [data-plugin="${provider}"]:not([hidden])`) ?? undefined;
+  const pageOf = (provider: string) => document.querySelector<HTMLElement>(`.desktop-main [data-plugin="${provider}"]:not([hidden])`) ?? undefined;
 
   // The keys follow the workspace in front: `settle` only puts the tabs back in order, which it also does when the rows
   // change. They go to the page the provider draws, ahead of the tab in front of the sidebar.

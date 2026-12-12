@@ -99,12 +99,17 @@ async function start() {
   const opens = new Map<string, (record?: TabRecord, register?: UiContext['host']['tabs']) => Promise<void>>();
   for (const plugin of plugins) {
     if (!plugin.error && !plugin.ui) continue;
+    // The stylesheet of a plugin is scoped to this element, which holds the container the plugin is handed: what it
+    // writes reaches that container and everything in it, and nothing outside.
+    const scopeRoot = document.createElement('div');
+    scopeRoot.dataset.pluginScope = plugin.id;
     const container = document.createElement('section');
     container.className = 'plugin';
     container.dataset.plugin = plugin.id;
     // Focusable without a tab stop, so clicking a page puts the focus there and its local keys start working.
     container.tabIndex = -1;
-    main.append(container);
+    scopeRoot.append(container);
+    main.append(scopeRoot);
     const subscriptions = new Set<() => void>();
     let stylesheet: HTMLLinkElement | undefined;
     let dispose: Dispose | undefined;
@@ -182,7 +187,7 @@ async function start() {
         for (const off of subscriptions) off();
         await dispose?.();
         stylesheet?.remove();
-        container.remove();
+        scopeRoot.remove();
       };
       if (closing) await cleanup(); else disposers.push(cleanup);
     } catch (error) {

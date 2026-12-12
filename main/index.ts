@@ -10,7 +10,7 @@ import type { Core, CoreHost } from './host';
 import { keymapOf, type KeyContext } from './keymap';
 import { logsOf } from './log';
 import { connectorOf } from './machines';
-import { loadPlugins } from './plugins';
+import { loadPlugins, pluginStylesheet } from './plugins';
 import { syncSources } from './resources';
 import { themesOf } from './theme';
 import type { FontConfig } from './wangcai.api';
@@ -53,6 +53,17 @@ export async function prepare(paths: { config: string; storage: string }, networ
     }),
   };
 }
+
+// A string in the byte order of a UTF-16 stylesheet, which the ASCII a scope is written in would otherwise break.
+const utf16 = (text: string, littleEndian: boolean) => {
+  const bytes = new Uint8Array(text.length * 2);
+  for (let at = 0; at < text.length; at += 1) {
+    const unit = text.charCodeAt(at);
+    bytes[at * 2] = littleEndian ? unit & 0xff : unit >> 8;
+    bytes[at * 2 + 1] = littleEndian ? unit >> 8 : unit & 0xff;
+  }
+  return bytes;
+};
 
 // Earlier shells call activate with the configuration they loaded themselves.
 export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreConfig; plugins(): Promise<PluginEntry[]> }): Promise<Core> {
@@ -110,6 +121,22 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     // A plugin's files are read from disk, so nothing about them is worth keeping: a plugin that was
     // built again under the same URL is what the next load has to see.
     headers.set('Cache-Control', 'no-store');
+    // The stylesheet a plugin's pages load is scoped to those pages, so what it writes reaches the plugin's own
+    // elements and no other's. It stays the file it is: what has to lead a stylesheet — a byte order mark, an @charset
+    // — leads it as the bytes it is, and the scope is written in the sheet's own byte order. An @import or an
+    // @namespace is not among them: neither can sit inside a scope, and hoisting an @import would leave what it
+    // imports unscoped, so a plugin's stylesheet is one sheet.
+    if (response.ok && parts.join('/') === pluginStylesheet) {
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      // A UTF-16 sheet is led by its byte order mark alone, since nothing after it is ASCII; any other sheet by a
+      // UTF-8 mark and an @charset.
+      const lead = /^(?:\u00ff\u00fe|\u00fe\u00ff)|^(?:\u00ef\u00bb\u00bf)?\s*(?:@charset\s+"[^"]*"\s*;)?/.exec(new TextDecoder('latin1').decode(bytes.subarray(0, 64)))![0];
+      const littleEndian = lead.startsWith('\u00ff\u00fe');
+      const wide = littleEndian || lead.startsWith('\u00fe\u00ff');
+      const scope = (text: string) => wide ? utf16(text, littleEndian) : text;
+      headers.delete('Content-Length');
+      return new Response(new Blob([bytes.subarray(0, lead.length), scope(`@scope ([data-plugin-scope=${JSON.stringify(id)}]) {`), bytes.subarray(lead.length), scope('}')]), { status: response.status, headers });
+    }
     return new Response(response.body, { status: response.status, headers });
   });
   host.protocol.handle(previewScheme, (request) => request.url === previewUrl

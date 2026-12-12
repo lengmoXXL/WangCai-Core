@@ -9,6 +9,9 @@ import type { Keymap } from './keymap';
 import type { logsOf } from './log';
 import type { FontConfig } from './wangcai.api';
 
+// The file a plugin's pages load their stylesheet from, which the handler that serves it scopes to those pages.
+export const pluginStylesheet = 'ui.css';
+
 // An 'array' leaf takes whatever list init.ts holds and leaves its entries to the plugin to check.
 function resolveConfig(schema: unknown, values: unknown, defaults?: unknown): Record<string, unknown> {
   const settings: Record<string, unknown> = {};
@@ -78,7 +81,7 @@ export async function loadPlugins(options: {
       if (!existsSync(filename)) throw new Error('Plugin is not installed');
       if (existsSync(join(directory, 'ui.js'))) {
         info.ui = `${pluginsUrl}${encodeURIComponent(id)}/ui.js`;
-        if (existsSync(join(directory, 'ui.css'))) info.css = `${pluginsUrl}${encodeURIComponent(id)}/ui.css`;
+        if (existsSync(join(directory, pluginStylesheet))) info.css = `${pluginsUrl}${encodeURIComponent(id)}/${pluginStylesheet}`;
       }
       const module = { exports: {} as { activate(context: MainContext): void | Dispose | Promise<void | Dispose>; config?: unknown; keys?: unknown } };
       compileFunction(readFileSync(filename, 'utf8'), ['require', 'module', 'exports', '__filename', '__dirname'], { filename })

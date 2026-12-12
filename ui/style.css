@@ -12,6 +12,8 @@ body { background: var(--wc-background); color: var(--wc-foreground); font-famil
   border: var(--wc-pane-border-width) solid var(--wc-border); box-shadow: 0 0 0 var(--wc-pane-corner) var(--wc-background);
 }
 .plugin, .sidebar-content { isolation: isolate; }
+/* The element a plugin's stylesheet is scoped to draws no box of its own, so the container it holds lays out as it did. */
+[data-plugin-scope] { display: contents; }
 .sidebar-left, .desktop-main::after { border-radius: var(--wc-pane-corner) 0 0 var(--wc-pane-corner); }
 .sidebar-right::after { border-radius: 0 var(--wc-pane-corner) var(--wc-pane-corner) 0; }
 .desktop-main { display: flex; flex: 1; min-width: 240px; --wc-main-end-width: 0px; padding-right: var(--wc-main-end-width); }

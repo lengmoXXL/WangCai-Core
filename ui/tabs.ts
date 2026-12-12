@@ -28,7 +28,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
   content.className = 'sidebar-content';
   right.append(header, content);
   type Tab = {
-    key: string; element: HTMLElement; button: HTMLButtonElement; panel: HTMLElement;
+    key: string; element: HTMLElement; button: HTMLButtonElement; panel: HTMLElement; scopeRoot: HTMLElement;
     options: TabOptions; content?: TabContent; workspaceId?: string;
   };
   type RestoreRegistration = { record: TabRecord; claimed?: true };
@@ -164,7 +164,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     try { tab.options.onClose?.(); } catch (error) { console.error(error); }
     disposeContent(content);
     tab.element.remove();
-    tab.panel.remove();
+    tab.scopeRoot.remove();
     tabs.delete(key);
     records.delete(key);
   };
@@ -266,7 +266,12 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     panel.tabIndex = -1;
     panel.setAttribute('role', 'tabpanel');
     panel.setAttribute('aria-label', options.title);
-    const tab: Tab = { key, element, button, panel, workspaceId, options };
+    // The stylesheet of a plugin is scoped to this element, which holds the panel: what it writes reaches the panel
+    // and everything in it, and nothing outside.
+    const scopeRoot = document.createElement('div');
+    scopeRoot.dataset.pluginScope = plugin;
+    scopeRoot.append(panel);
+    const tab: Tab = { key, element, button, panel, scopeRoot, workspaceId, options };
     button.onclick = () => select(tab.key);
     close.onclick = () => closeTab(tab.key);
     element.append(button, close);
@@ -307,7 +312,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     tabs.set(key, tab);
     const ordered = orderedTabs();
     header.insertBefore(element, ordered[ordered.indexOf(tab) + 1]?.element ?? viewPicker);
-    content.append(panel);
+    content.append(scopeRoot);
     if (restore) {
       const scope = workspaceId ?? '';
       if (registeringRestore) {
