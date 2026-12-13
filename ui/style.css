@@ -1,5 +1,8 @@
 html, body, #root { margin: 0; width: 100%; height: 100%; }
 body { background: var(--wc-background); color: var(--wc-foreground); font-family: var(--wc-font); }
+@scope (#root) to ([data-plugin-scope]) {
+  button, input { font-family: inherit; }
+}
 #root { display: flex; overflow: hidden; padding: 3px; box-sizing: border-box; --wc-pane-corner: 8px; --wc-pane-border-width: 1px; }
 /* Room for the window buttons above the shell's first row; a full screen says 0px, since CSS cannot see the
    chrome macOS draws. */
