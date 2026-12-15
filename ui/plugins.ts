@@ -1,14 +1,14 @@
 import type { Profile } from '@lengmoxxl/sdk';
-import type { Dispose, Logger, TabRecord, UiContext } from '@lengmoxxl/sdk/channel';
+import type { Dispose, Logger, UiContext } from '@lengmoxxl/sdk/channel';
 import { previewMessage, previewUrl, type PluginInfo } from '@lengmoxxl/sdk/bridge';
 import { call } from './bridge';
 
-export type OpenView = (record?: TabRecord, register?: UiContext['host']['tabs']) => Promise<void>;
+type OpenView = (register?: UiContext['host']['tabs']) => Promise<void>;
 
 interface PluginModule {
   title?: string;
   mount(container: HTMLElement, context: UiContext): void | Dispose | Promise<void | Dispose>;
-  open?(context: UiContext, record?: TabRecord): void | Promise<void>;
+  open?(context: UiContext): void | Promise<void>;
 }
 
 // Each scope must surround the page so a plugin can style the page itself as well as its children.
@@ -100,10 +100,14 @@ export async function mountPlugin(main: HTMLElement, plugin: PluginInfo, profile
     if (openView) page.hidden = true;
     unmount = await module.mount(page, context);
     // A failed open leaves the plugin mounted. Its other tabs still need their styles and subscriptions.
-    const open: OpenView | undefined = openView && (async (record, register) => {
+    const open: OpenView | undefined = openView && (async (register) => {
       const scoped = register ? { ...context, host: { ...context.host, tabs: register } } : context;
-      try { await openView(scoped, record); }
-      catch (error) { notify.error(error instanceof Error ? error.message : String(error)); }
+      try { await openView(scoped); }
+      catch (error) {
+        notify.error(error instanceof Error ? error.message : String(error));
+        // The tab strip needs the rejection to know the default open failed.
+        throw error;
+      }
     });
     return {
       title: module.title ?? id, open,

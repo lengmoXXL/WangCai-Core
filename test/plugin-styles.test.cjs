@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { withHome } = require('@lengmoxxl/wangcai-testkit');
-const { openView, plugin, watch, workspaceLists } = require('./core-ui.cjs');
+const { mockWorkspace, mockWorkspaceRow, openView, plugin, watch } = require('./core-ui.cjs');
 
 // A view that puts a class of its own on the container Core hands it and draws one line of a class every plugin here
 // uses, with a stylesheet that colours both. The stylesheet also reaches for the window's own workspace list, which is
@@ -22,10 +22,10 @@ export function open(context) { context.host.tabs({ id: ${JSON.stringify(id)}, t
   'ui.css': `.shared-root { background-color: ${colour}; }\n.shared { color: ${colour}; }\n.workspaces { outline: 1px solid rgb(9, 9, 9); }\n`,
 });
 
-test('a plugin stylesheet reaches the pages of its own plugin and nothing else', { timeout: 180000 }, () => withHome('wangcai-plugin-styles', workspaceLists([
-  shared('one', 'rgb(1, 2, 3)'),
-  shared('two', 'rgb(4, 5, 6)'),
-]), async ({ open }) => {
+test('a plugin stylesheet reaches the pages of its own plugin and nothing else', { timeout: 180000 }, () => withHome('wangcai-plugin-styles', {
+  workspaces: [mockWorkspace({ rows: [mockWorkspaceRow('w1')] })],
+  tabs: [shared('one', 'rgb(1, 2, 3)'), shared('two', 'rgb(4, 5, 6)')],
+}, async ({ open }) => {
   const { page } = await open();
   const errors = watch(page);
   await openView(page, 'one');
@@ -56,10 +56,13 @@ test('a plugin stylesheet stays the file it is, with what leads a stylesheet sti
 export function mount() {}
 export function open(context) { context.host.tabs({ id: ${JSON.stringify(id)}, title: ${JSON.stringify(id)}, mount: () => ({ dispose() {} }) }); }
 `;
-  return withHome('wangcai-plugin-stylesheet', workspaceLists(Object.keys(sheets).map((id) => plugin(id, {
-    'ui.js': pageUi(id),
-    'ui.css': Buffer.concat([sheets[id].lead, sheets[id].rules]),
-  }))), async ({ open }) => {
+  return withHome('wangcai-plugin-stylesheet', {
+    workspaces: [mockWorkspace({ rows: [mockWorkspaceRow('w1')] })],
+    tabs: Object.keys(sheets).map((id) => plugin(id, {
+      'ui.js': pageUi(id),
+      'ui.css': Buffer.concat([sheets[id].lead, sheets[id].rules]),
+    })),
+  }, async ({ open }) => {
     const { page } = await open();
     const errors = watch(page);
     for (const [id, { lead, rules }] of Object.entries(sheets)) {

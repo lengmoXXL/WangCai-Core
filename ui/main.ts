@@ -7,7 +7,7 @@ import { installsPage } from './installs';
 import { bindWindowKeys, handKeysTo, visiblePageOf } from './keymap';
 import { sidebarDividers } from './layout';
 import { notifications } from './notify';
-import { disposeSafely, mountPlugin, type OpenView } from './plugins';
+import { disposeSafely, mountPlugin } from './plugins';
 import { prompts } from './prompt';
 import { sidebarTabs } from './tabs';
 import { workspaceSidebar } from './workspace-sidebar';
@@ -58,7 +58,6 @@ async function start() {
   disposers.push(prompts(root));
   // The tab strip only needs the workspace page when handing focus back to it.
   const tabStrip = await sidebarTabs(root, () => workspaceColumn.pageInFront());
-  disposers.push(window.wangcai.subscribe('core:close-tab', tabStrip.close));
   const providers = plugins.filter((plugin) => plugin.workspaces && !plugin.error).map((plugin) => plugin.id);
   const workspaceColumn = await workspaceSidebar({
     root,
@@ -86,7 +85,6 @@ async function start() {
   disposers.push(window.wangcai.subscribe('core:focus-left', () => moveKeys(-1)));
   disposers.push(window.wangcai.subscribe('core:focus-right', () => moveKeys(1)));
 
-  const opens = new Map<string, OpenView>();
   for (const plugin of plugins) {
     const view = await mountPlugin(main, plugin, profile, (options) => tabStrip.open(plugin.id, options));
     if (!view) continue;
@@ -94,21 +92,16 @@ async function start() {
     disposers.push(view.dispose);
     const { open } = view;
     if (!open) continue;
-    tabStrip.addView(view.title, () => { void open(); });
-    opens.set(plugin.id, open);
+    tabStrip.register(plugin.id, view.title, open);
   }
-  disposers.push(window.wangcai.subscribe('core:show-view', async (value) => {
+  disposers.push(window.wangcai.subscribe('core:show-view', (value) => {
     const plugin = (value as { plugin?: unknown } | undefined)?.plugin;
     if (typeof plugin !== 'string') return;
     if (tabStrip.reveal(plugin)) return;
-    const open = opens.get(plugin);
-    if (open) await open();
-    else if (!workspaceColumn.reveal(plugin)) handKeysTo(visiblePageOf(plugin));
+    if (!workspaceColumn.reveal(plugin)) handKeysTo(visiblePageOf(plugin));
   }));
   disposers.push(tabStrip.dispose);
-  const restored = tabStrip.restore((record, register) => opens.get(record.plugin)?.(record, register));
   // The first workspace can be selected before its plugin draws a page to take the keys.
   if (document.activeElement === document.body) tabStrip.takeKeys();
-  await restored;
 }
 void start().catch((error) => { root.textContent = String(error); });

@@ -60,7 +60,7 @@ test('the window and plugins inherit init.ts font fields with per-plugin overrid
   await page.getByRole('menuitem', { name: '重命名', exact: true }).click();
   for (const selector of [
     '.workspace .name', '#workspace-row-menu button', '.rename-input', '.rename-actions button',
-    '.sidebar-toggle', '.view-picker', '#view-menu button', '.sidebar-tab [role=tab]', '.close-tab',
+    '.sidebar-toggle', '.sidebar-tab [role=tab]',
   ]) {
     const families = await page.locator(selector).evaluateAll((elements) => elements.map((element) => getComputedStyle(element).fontFamily));
     assert.deepEqual([...new Set(families)], [font.family], selector);

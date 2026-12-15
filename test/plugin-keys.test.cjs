@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { until, withHome } = require('@lengmoxxl/wangcai-testkit');
-const { fieldPanel, inFront, keysIn, mockWorkspace, mockWorkspaceRow, openView, press, tabNames, untilTabs, viewPlugin, watch, workspaceLists, workspacePage } = require('./core-ui.cjs');
+const { fieldPanel, inFront, keysIn, mockWorkspace, mockWorkspaceRow, openView, press, tabNames, untilTabs, viewPlugin, watch, workspacePage } = require('./core-ui.cjs');
 
 // The provider the key in this file names: it serves `w1` and draws a page of its own, so a case can read where the keys
 // went.
@@ -11,21 +11,22 @@ const provider = () => mockWorkspace({
   ui: workspacePage,
 });
 
-test('a plugin key opens its view, and brings the open one to the front', { timeout: 180000 }, () => withHome('wangcai-plugin-keys', workspaceLists([
-  viewPlugin('git', 'Git', { keys: { '<leader>g': { global: true, event: 'core:show-view', data: { plugin: 'git' } } } }),
-  viewPlugin('files', '文件'),
-]), async ({ open }) => {
+test('a plugin key brings its permanent view to the front', { timeout: 180000 }, () => withHome('wangcai-plugin-keys', {
+  workspaces: [mockWorkspace({ rows: [mockWorkspaceRow('w1')] })],
+  tabs: [
+    viewPlugin('git', 'Git', { keys: { '<leader>g': { global: true, event: 'core:show-view', data: { plugin: 'git' } } } }),
+    viewPlugin('files', '文件'),
+  ],
+}, async ({ open }) => {
   const { page } = await open();
   const errors = watch(page);
-  assert.deepEqual(await tabNames(page), [], 'nothing is open before a key is pressed');
-  await press(page, 'Control+Space', 'g');
-  await untilTabs(page, ['Git'], 'the key opens the view its plugin names');
+  await untilTabs(page, ['文件', 'Git'], 'all registered plugin tabs are drawn from the start');
   await openView(page, '文件');
-  await untilTabs(page, ['Git', '文件'], 'a view opened from the menu stands beside it');
+  await until(() => page.locator('.sidebar-panel[data-plugin=files]').isVisible());
   await press(page, 'Control+Space', 'g');
-  // The view already open comes to the front.
+  // The view already in the tab strip comes to the front.
   await until(() => page.locator('.sidebar-panel[data-plugin=git]').isVisible());
-  assert.deepEqual(await tabNames(page), ['Git', '文件'], 'no tab is added');
+  assert.deepEqual(await tabNames(page), ['文件', 'Git'], 'no tab is added');
   assert.deepEqual(errors, []);
 }));
 

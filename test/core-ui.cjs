@@ -14,28 +14,25 @@ const openWorkspaceMenu = async (page) => {
   await page.mouse.click(box.x + box.width / 2, box.y + box.height - 4, { button: 'right' });
 };
 
-// A view is opened from the sidebar's `+`, which is off screen while the sidebar is: it is shown first.
+// Sidebar tabs are permanent: showing the sidebar when it is off screen, then choosing the tab.
 const openView = async (page, name) => {
-  const newTab = page.getByRole('button', { name: '新建侧栏标签页' });
-  if (!(await newTab.isVisible())) await page.getByRole('button', { name: '切换右侧栏' }).click();
-  await newTab.click();
-  await page.locator('#view-menu').getByRole('button', { name, exact: true }).click();
+  const tab = page.getByRole('tab', { name, exact: true });
+  await tab.waitFor({ state: 'attached' });
+  if (!(await page.locator('.sidebar-right').isVisible())) await page.getByRole('button', { name: '切换右侧栏' }).click();
+  await tab.click();
 };
 
 const viewTabs = (page) => page.locator('.sidebar-tab:visible');
-const closeView = (page) => page.locator('.sidebar-tab:has([aria-selected=true]) .close-tab').click();
 
-// A sidebar view whose tab panel draws nothing by default: a case opens it to give the tab strip something to order.
+// A sidebar view whose tab panel draws nothing by default: Core keeps a tab for it in every workspace.
 //
-// `draw` is handed the panel of the tab it opens, and Core calls what it returns when that tab closes, so it returns a
-// disposer.
-//
-// `workspaceId` is the workspace the tab follows, which is the one in front unless a case names another.
-const viewPlugin = (id, title, { keys, draw = 'function draw() { return () => {}; }', workspaceId } = {}) => plugin(id, {
+// `draw` is handed the panel of the tab Core opens, and Core calls what it returns when that tab closes, so it returns
+// a disposer.
+const viewPlugin = (id, title, { keys, draw = 'function draw() { return () => {}; }' } = {}) => plugin(id, {
   'ui.js': `${draw}
 export const title = ${JSON.stringify(title)};
 export function mount() {}
-export function open(context) { context.host.tabs({ id: ${JSON.stringify(id)}, title: ${JSON.stringify(title)}${workspaceId ? `, workspaceId: ${JSON.stringify(workspaceId)}` : ''}, mount: (container) => ({ dispose: draw(container) }) }); }
+export function open(context) { context.host.tabs({ id: ${JSON.stringify(id)}, title: ${JSON.stringify(title)}, mount: (container) => ({ dispose: draw(container) }) }); }
 `,
 }, keys);
 
@@ -213,6 +210,6 @@ const rowIds = (locator) => locator.evaluateAll((nodes) => nodes.map((node) => n
 const rowId = (locator) => locator.first().evaluate((element) => element.dataset.workspace);
 
 module.exports = {
-  plugin, viewPlugin, fieldPanel, workspacePage, mockWorkspaceRow, mockWorkspace, workspaceLists, workspaces, makeGroup, drawnOrder, press, keysIn, inFront, tabNames, untilReading, untilTabs, watch, openView, viewTabs, closeView,
+  plugin, viewPlugin, fieldPanel, workspacePage, mockWorkspaceRow, mockWorkspace, workspaceLists, workspaces, makeGroup, drawnOrder, press, keysIn, inFront, tabNames, untilReading, untilTabs, watch, openView, viewTabs,
   groupNames, withGroupRecords, storedGroupNames, firstInsideLine, lineAt, lineBeforeGroup, lineBeside, onLine, rowIds, rowId,
 };

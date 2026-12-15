@@ -3,7 +3,7 @@ const { writeFileSync } = require('node:fs');
 const { test } = require('node:test');
 const { join } = require('node:path');
 const { until, withHome, withWindow } = require('@lengmoxxl/wangcai-testkit');
-const { openView, plugin, press, untilTabs, viewPlugin, watch, workspaceLists } = require('./core-ui.cjs');
+const { mockWorkspace, mockWorkspaceRow, openView, plugin, press, untilTabs, viewPlugin, watch } = require('./core-ui.cjs');
 
 // The event a keymap binding publishes, which is what a view here says out.
 const probeEvent = 'keys-probe';
@@ -239,18 +239,19 @@ test('a plugin brings its own keys, and init.ts overrides them', { timeout: 1800
   assert.deepEqual(first.errors, []);
 }));
 
-// The default sequence that closes a tab.
-const closeSequence = '<leader>w';
-
-// The two views the tab strip is opened with.
+// The two views the tab strip is drawn with.
 const filesView = '文件';
 const terminalView = '终端';
 
-test(`the default ${closeSequence} closes the current tab`, { timeout: 180000 }, () => withWindow('wangcai-keys-close', workspaceLists([viewPlugin('files', filesView), viewPlugin('terminal', terminalView)]), async ({ page, errors }) => {
+test('registered plugin tabs stay permanent in the sidebar', { timeout: 180000 }, () => withWindow('wangcai-keys-tabs', {
+  workspaces: [mockWorkspace({ rows: [mockWorkspaceRow('w1')] })],
+  tabs: [viewPlugin('files', filesView), viewPlugin('terminal', terminalView)],
+}, async ({ page, errors }) => {
+  await untilTabs(page, [filesView, terminalView], 'the two permanent views are drawn without opening them');
   await openView(page, filesView);
   await openView(page, terminalView);
-  await untilTabs(page, [filesView, terminalView], 'the two views are open before a tab is closed');
-  await press(page, ...pressedFor(closeSequence));
-  await untilTabs(page, [filesView], 'the tab in front is the one that closes');
+  await untilTabs(page, [filesView, terminalView], 'choosing a tab keeps both tabs open');
+  assert.equal(await page.getByRole('button', { name: '新建侧栏标签页' }).count(), 0);
+  assert.equal(await page.locator('.close-tab').count(), 0);
   assert.deepEqual(errors, []);
 }));

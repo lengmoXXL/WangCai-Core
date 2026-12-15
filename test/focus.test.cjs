@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { withHome } = require('@lengmoxxl/wangcai-testkit');
-const { closeView, fieldPanel, inFront, keysIn, mockWorkspace, mockWorkspaceRow, openView, viewPlugin, viewTabs, watch, workspacePage } = require('./core-ui.cjs');
+const { fieldPanel, inFront, keysIn, mockWorkspace, mockWorkspaceRow, openView, viewPlugin, viewTabs, watch, workspacePage } = require('./core-ui.cjs');
 
 test('a switch hands the keys to the field of the page it switches to', { timeout: 180000 }, () => {
   const lists = {
@@ -32,11 +32,7 @@ test('a switch hands the keys to the field of the page it switches to', { timeou
     await keysIn(page, 'workspace');
     await page.getByRole('button', { name: '切换右侧栏' }).click();
     await keysIn(page, 'one');
-    // A tab that closes hands them to the tab beside it, and the last one hands them back to the main pane.
-    await closeView(page);
-    await keysIn(page, 'two');
-    await closeView(page);
-    await keysIn(page, 'workspace');
+    assert.deepEqual(await viewTabs(page).count(), 2, 'tabs stay permanent while the sidebar is toggled');
     assert.deepEqual(errors, []);
   });
 });

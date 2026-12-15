@@ -21,11 +21,11 @@ type WorkspaceGit = { branch: string; ahead: number; behind: number; dirty: bool
 
 /** What the list asks of the tab strip, which is the one that holds every tab. */
 interface WorkspaceTabs {
-  /** Every tab that follows no workspace yet starts following this one. */
-  rebind(id: string): void;
   /** The tabs whose workspace is not among these ids are closed. */
   closeGone(ids: string[]): void;
   settle(id: string | undefined): void;
+  /** The provider has selected this workspace, so its plugins can open their default tabs for it. */
+  ready(id: string): void;
   /** The keys go to this page, else to the tab in front, else to the page in the main pane. */
   takeKeys(page?: HTMLElement): void;
 }
@@ -55,6 +55,8 @@ export async function workspaceSidebar(options: {
   let active: string | undefined;
   // The front the provider last reported, which can arrive before the rows that hold it do.
   let reported: string | undefined;
+  // Ids that disappeared from the served rows; late reports for them must not come back.
+  const closedWorkspaces = new Set<string>();
   const groupById = (id: string | undefined) => groups.find((group) => group.id === id);
   // What the list is made of, with what an agent reports left out: a status flip changes a row, not the list.
   const shapeOf = (rows: WorkspaceRow[]) => JSON.stringify(rows.map(({ status, ...rest }) => rest));
@@ -242,21 +244,22 @@ export async function workspaceSidebar(options: {
   const pageOf = (provider: string) => document.querySelector<HTMLElement>(`.desktop-main [data-plugin="${provider}"]:not([hidden])`) ?? undefined;
 
   // Selecting a workspace hands focus to its page. Redrawing the same list must leave focus alone.
-  const bringForward = ({ provider, row }: { provider: string; row: WorkspaceRow }) => {
+  const bringForward = ({ provider, row }: { provider: string; row: WorkspaceRow }, pendingSelect = false) => {
     active = row.id;
     // Looking at a workspace is what clears the completion it reported, and only that one.
     if (row.status === 'finished') acknowledged.add(row.id);
-    tabs.rebind(row.id);
     showRows();
     tabs.settle(row.id);
     tabs.takeKeys(pageOf(provider));
+    // The provider reports a switch after its listeners have seen it; a click waits for the provider's reply.
+    if (!pendingSelect) queueMicrotask(() => tabs.ready(row.id));
   };
   const selectWorkspace = (id: string) => {
     const workspace = workspaceOf(id);
     if (!workspace) return;
     reported = id;
-    bringForward(workspace);
-    void call('request', workspace.provider, 'workspace-select', { id }).catch(console.error);
+    bringForward(workspace, true);
+    void call('request', workspace.provider, 'workspace-select', { id }).then(() => tabs.ready(id)).catch(console.error);
   };
 
   let refreshRevision = 0;
@@ -276,14 +279,17 @@ export async function workspaceSidebar(options: {
     for (const [provider, rows] of replies) rowsByProvider.set(provider, rows);
     const rows = servedRows();
     const ids = rows.map((row) => row.id);
+    const presentIds = new Set(ids);
+    for (const id of previous.keys()) if (!presentIds.has(id)) closedWorkspaces.add(id);
+    for (const id of presentIds) closedWorkspaces.delete(id);
+    if (reported !== undefined && closedWorkspaces.has(reported)) reported = undefined;
     tabs.closeGone(ids);
     const front = workspaceOf(reported) ?? workspaceOf(active);
     if (!front) {
       // The old sidebar still holds the closed row and its neighbors in display order.
       const previousRows = listLines('.workspace');
       const at = previousRows.findIndex((row) => row.dataset.workspace === active);
-      const present = new Set(ids);
-      const canSelect = (row: HTMLElement) => isVisibleLine(row) && present.has(row.dataset.workspace!);
+      const canSelect = (row: HTMLElement) => isVisibleLine(row) && presentIds.has(row.dataset.workspace!);
       const neighbor = at < 0 ? undefined
         : previousRows.slice(at + 1).find(canSelect) ?? previousRows.slice(0, at).reverse().find(canSelect);
       const next = neighbor?.dataset.workspace ?? ids[0];
@@ -592,7 +598,9 @@ export async function workspaceSidebar(options: {
   disposers.push(window.wangcai.subscribe('workspaces', () => void refreshRows()));
   // A command opens a workspace, or a plugin switches one, without the list being clicked.
   disposers.push(window.wangcai.subscribe('workspace:active', (value) => {
-    reported = (value as WorkspaceActive | null)?.workspaceId;
+    const id = (value as WorkspaceActive | null)?.workspaceId;
+    if (typeof id === 'string' && closedWorkspaces.has(id)) return;
+    reported = id;
     if (!reported || reported === active) return;
     const workspace = workspaceOf(reported);
     if (workspace) bringForward(workspace);

@@ -64,7 +64,6 @@ test('an array names the prefixes above a binding, and a string still names only
   assert.equal(root.group, '', 'the leader is left unnamed');
   assert.deepEqual(root.rows.find(([key]) => key === 'g'), ['g', 'git']);
   assert.deepEqual(root.rows.find(([key]) => key === 'p'), ['p', '文件']);
-  assert.deepEqual(root.rows.find(([key]) => key === 'w'), ['w', '关标签页']);
   // A string names only its own binding, so the prefix above it stays unnamed and its row is blank.
   assert.deepEqual(root.rows.find(([key]) => key === 'n'), ['n', '']);
 

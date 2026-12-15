@@ -79,7 +79,6 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
   // The keys Core binds by itself. Ctrl+h and Ctrl+l are what walks the window's three panes — the list of workspaces,
   // the page of the workspace in front, and the right sidebar's tab in front.
   const defaultKeys = {
-    '<leader>w': { event: 'core:close-tab', desc: '关标签页' },
     '<C-h>': { event: 'core:focus-left', desc: '焦点左移' },
     '<C-l>': { event: 'core:focus-right', desc: '焦点右移' },
     '<leader>ut': { run: switchTheme, desc: ['界面', '主题'] },

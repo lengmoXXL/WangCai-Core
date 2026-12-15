@@ -1,8 +1,18 @@
-import type { TabContent, TabOptions, TabRecord } from '@lengmoxxl/sdk/channel';
+import type { TabContent, TabOptions, TabRecord, UiContext } from '@lengmoxxl/sdk/channel';
 import { call } from './bridge';
 import { handKeysTo } from './keymap';
-import { clampMenu, dragSource, onDragLeave, type MenuAnchor } from './layout';
+import { dragSource, onDragLeave } from './layout';
 import { disposeSafely, pluginPage } from './plugins';
+
+type TabPlugin = {
+  id: string;
+  title: string;
+  open: (register?: UiContext['host']['tabs']) => Promise<void>;
+  // Workspace ids whose `workspace:active` report arrived after this plugin registered.
+  seen: Set<string>;
+};
+type OpenRequest = { focus?: boolean; rememberFocus?: boolean };
+type Placement = { workspaceId: string; focus: boolean; token: symbol };
 
 export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement | undefined) {
   // Scroll events do not bubble, so only a capture-phase listener can see the sidebar panels scroll.
@@ -29,65 +39,57 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
   content.className = 'sidebar-content';
   right.append(header, content);
   type Tab = {
-    key: string; element: HTMLElement; button: HTMLButtonElement; panel: HTMLElement; scopeRoot: HTMLElement;
-    options: TabOptions; content?: TabContent; workspaceId?: string;
+    key: string; plugin: string; element: HTMLElement; button: HTMLButtonElement; panel: HTMLElement; scopeRoot: HTMLElement;
+    mount: TabOptions['mount']; onClose?: TabOptions['onClose'];
+    content?: TabContent; workspaceId: string; attemptToken?: symbol;
   };
-  type RestoreRegistration = { record: TabRecord; claimed?: true };
   let active: string | undefined;
+  let confirmed: string | undefined;
   let current = '';
   let collapsed = false;
   const selected = new Map<string, string>();
   const tabs = new Map<string, Tab>();
-  let records = new Map<string, TabRecord>();
+  const plugins = new Map<string, TabPlugin>();
+  // In-flight and declined default opens carry a token so an old attempt can never clear a newer one.
+  const attempted = new Map<string, symbol>();
+  const opening = new Map<string, symbol>();
+  // A default open requested while the last one was running is replayed once when it settles.
+  const replay = new Set<string>();
+  const focusWhenOpen = new Set<string>();
+  // Closing a workspace raises its epoch, so a late result for a reused id can be discarded.
+  const epochs = new Map<string, number>();
+  const epochOf = (id: string) => epochs.get(id) ?? 0;
+  // Plugins learn which workspace is in front from `workspace:active`; a default open waits for it briefly so the
+  // workspace a provider never reports still opens its tabs.
+  const ACTIVE_FALLBACK = 400;
+  const fallbackTimers = new Map<string, number>();
+  const records = new Map<string, TabRecord>();
   let dragging: string | undefined;
-  let registeringRestore: RestoreRegistration | undefined;
   let knownWorkspaces = new Set<string>();
-  // The key a tab is known by: the records, the open tabs and a workspace's selected tab align on it.
-  const keyOf = (plugin: string, workspaceId: string | undefined, id: string) => JSON.stringify([plugin, workspaceId ?? '', id]);
-  for (const record of await call<TabRecord[]>('tabs')) records.set(keyOf(record.plugin, record.workspaceId, record.id), record);
+  let workspacesKnown = false;
+  // One permanent tab per plugin in each workspace, known by the pair.
+  const keyOf = (plugin: string, workspaceId: string) => JSON.stringify([plugin, workspaceId]);
+  for (const record of await call<TabRecord[]>('tabs')) {
+    if (record.workspaceId === undefined) continue;
+    const key = keyOf(record.plugin, record.workspaceId);
+    if (!records.has(key)) records.set(key, record);
+  }
   const orderedTabs = () => [...records.keys()].flatMap((key) => tabs.get(key) ?? []);
+  const inFront = (tab: Tab) => tab.workspaceId === active;
+  const visibleTabs = () => [...tabs.values()].filter(inFront);
   const save = () => { void call('save-tabs', [...records.values()]); };
-  const rekey = (from: string, to: string, record: TabRecord) => {
-    records = new Map([...records].map(([key, entry]) => key === from ? [to, record] : [key, entry]));
-  };
 
-  const viewPicker = document.createElement('button');
-  viewPicker.className = 'view-picker';
-  viewPicker.textContent = '+';
-  viewPicker.setAttribute('aria-label', '新建侧栏标签页');
-  const viewMenu = document.createElement('div');
-  viewMenu.id = 'view-menu';
-  viewMenu.className = 'view-menu';
-  viewMenu.popover = 'auto';
-  viewPicker.popoverTargetElement = viewMenu;
-  const pickerAnchor = (): MenuAnchor => {
-    const bounds = viewPicker.getBoundingClientRect();
-    return { left: bounds.left, top: bounds.bottom + 4 };
-  };
-  viewMenu.addEventListener('beforetoggle', (event) => {
-    if (event.newState !== 'open') return;
-    const at = pickerAnchor();
-    viewMenu.style.left = `${at.left}px`;
-    viewMenu.style.top = `${at.top}px`;
-  });
-  viewMenu.addEventListener('toggle', (event) => {
-    if (event.newState !== 'open') return;
-    clampMenu(viewMenu, pickerAnchor());
-  });
-  header.append(viewPicker);
   const toggle = document.createElement('button');
   toggle.className = 'sidebar-toggle';
   toggle.textContent = '◧';
   toggle.setAttribute('aria-label', '切换右侧栏');
   toggle.setAttribute('aria-expanded', 'false');
-  root.append(toggle, viewMenu);
-  const setSidebarHidden = (hidden = collapsed || !tabs.size) => {
+  root.append(toggle);
+  const setSidebarHidden = (hidden = collapsed || !visibleTabs().length) => {
     right.hidden = hidden;
     toggle.setAttribute('aria-expanded', String(!hidden));
   };
 
-  // A tab that follows no workspace is drawn in every one of them.
-  const inFront = (tab: Tab) => tab.workspaceId === undefined || tab.workspaceId === active;
   const drawTab = (tab: Tab) => {
     const visible = inFront(tab);
     const isCurrent = tab.key === current;
@@ -102,7 +104,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
   };
   const mount = (tab: Tab, showing = false): TabContent => {
     try {
-      const mounted = tab.content ??= tab.options.mount(tab.panel);
+      const mounted = tab.content ??= tab.mount(tab.panel);
       if (showing) mounted.onSelect?.();
       return mounted;
     } catch (error) {
@@ -120,13 +122,13 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     const tab = frontTab();
     if (tab) mount(tab, true);
   };
-  const selectedKey = () => selected.get(active ?? '') ?? selected.get('') ?? '';
+  const selectedKey = () => active === undefined ? '' : selected.get(active) ?? '';
   const takeKeys = (page?: HTMLElement) => handKeysTo(page ?? frontTab()?.panel ?? mainPage());
   // Whether the sidebar has a tab in front to hand the keys to: without one it is not a pane that can take them.
   const takesKeys = () => frontTab() !== undefined;
   const select = (key: string, restoring = false) => {
     const tab = tabs.get(key);
-    if (tab) selected.set(tab.workspaceId ?? '', key);
+    if (tab) selected.set(tab.workspaceId, key);
     if (!restoring) collapsed = false;
     if (tab && !inFront(tab)) {
       setSidebarHidden();
@@ -152,108 +154,84 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     // which sets the sidebar's visibility from the tab count, so it would undo the hide or hide an empty sidebar again.
     if (frontTab()) select(current);
     else takeKeys();
-    viewMenu.hidePopover();
   };
 
   const disposeContent = (content: TabContent) => {
     void disposeSafely(() => content.dispose());
   };
+  // A rejected open still has to release what mount() set up, as closing a tab does.
+  const discard = (options: TabOptions) => {
+    let content: TabContent | undefined;
+    try { content = options.mount(document.createElement('div')); } catch (error) { console.error(error); }
+    try { options.onClose?.(); } catch (error) { console.error(error); }
+    if (content) disposeContent(content);
+  };
   const removeTab = (tab: Tab) => {
     const { key } = tab;
     // Plugins can keep state from open() in the disposer returned by mount().
     const content = mount(tab);
-    try { tab.options.onClose?.(); } catch (error) { console.error(error); }
+    try { tab.onClose?.(); } catch (error) { console.error(error); }
     disposeContent(content);
     tab.element.remove();
     tab.scopeRoot.remove();
     tabs.delete(key);
     records.delete(key);
-    const scope = tab.workspaceId ?? '';
-    if (selected.get(scope) === key) selected.delete(scope);
+    if (selected.get(tab.workspaceId) === key) selected.delete(tab.workspaceId);
+    attempted.delete(key);
+    opening.delete(key);
+    replay.delete(key);
+    focusWhenOpen.delete(key);
   };
-  const settle = (activeId: string | undefined) => {
-    active = activeId;
-    collapsed = false;
-    const wanted = selectedKey();
-    current = tabs.has(wanted) ? wanted : '';
-    showSelected();
+  const recordOf = (plugin: string, workspaceId: string, id: string) => {
+    const key = keyOf(plugin, workspaceId);
+    const existing = records.get(key);
+    if (existing && existing.plugin === plugin && existing.id === id && existing.workspaceId === workspaceId) return existing;
+    const record = { ...(existing ?? {}), plugin, id, workspaceId };
+    records.set(key, record);
+    return record;
   };
-  const rebindTabs = (id: string) => {
-    const unbound = [...tabs.values()].filter((tab) => tab.workspaceId === undefined);
-    if (!unbound.length) return;
-    for (const tab of unbound) {
-      const key = tab.key;
-      const record = records.get(key)!;
-      const moved = keyOf(record.plugin, id, record.id);
-      tabs.delete(key);
-      tab.workspaceId = id;
-      tab.key = moved;
-      tabs.set(moved, tab);
-      rekey(key, moved, { ...record, workspaceId: id });
-      if (selected.get('') === key) selected.set(id, moved);
-    }
-    selected.delete('');
-    save();
-  };
-  // A tab whose workspace a provider stopped serving goes with it.
-  const closeGoneTabs = (ids: string[]) => {
-    const present = new Set(ids);
-    let changed = false;
-    for (const [key, { workspaceId }] of [...records]) {
-      if (workspaceId === undefined || present.has(workspaceId)) continue;
-      const tab = tabs.get(key);
-      if (tab) removeTab(tab);
-      else if (!knownWorkspaces.has(workspaceId) || !records.delete(key)) continue;
-      changed = true;
-    }
-    knownWorkspaces = present;
-    if (changed) save();
+  const place = (tab: Tab) => {
+    const ordered = orderedTabs();
+    const at = ordered.indexOf(tab);
+    const next = at < 0 ? undefined : ordered.slice(at + 1).find((item) => item.element.parentElement === header);
+    header.insertBefore(tab.element, next?.element ?? null);
   };
 
-  // Closing a tab hands its place to the neighbour beside it; the window's keys close one the same way.
-  const closeTab = (key: string) => {
-    const tab = tabs.get(key);
-    if (!tab) return;
-    const scope = tab.workspaceId ?? '';
-    const siblings = orderedTabs().filter((item) => (item.workspaceId ?? '') === scope);
-    const index = siblings.indexOf(tab);
-    const next = siblings[index - 1] ?? siblings[index + 1];
-    if (next && selected.get(scope) === key) selected.set(scope, next.key);
-    removeTab(tab);
-    save();
-    if (current === key) select(next?.key ?? '');
-  };
-
-  const open = (plugin: string, options: TabOptions, registration = registeringRestore) => {
-    const restore = registration && !registration.claimed && registration.record.plugin === plugin
-      && registration.record.id === options.id ? registration : undefined;
-    const workspaceId = options.workspaceId ?? active;
-    const key = keyOf(plugin, workspaceId, options.id);
+  const add = (plugin: string, options: TabOptions, placement?: Placement) => {
+    const automatic = placement !== undefined;
+    const focus = placement?.focus ?? false;
+    const token = placement?.token;
+    const workspaceId = automatic ? placement.workspaceId : options.workspaceId ?? active;
+    if (workspaceId === undefined) {
+      discard(options);
+      return;
+    }
+    if (workspacesKnown && !knownWorkspaces.has(workspaceId)) {
+      discard(options);
+      return;
+    }
+    const key = keyOf(plugin, workspaceId);
     const existing = tabs.get(key);
-    if (restore) {
-      const { record } = restore;
-      const savedKey = keyOf(plugin, record.workspaceId, record.id);
-      if (records.get(savedKey) !== record || tabs.has(savedKey)) return;
-      if (savedKey !== key) {
-        if (records.has(key)) {
-          records.delete(savedKey);
-          save();
-          return;
-        }
-        rekey(savedKey, key, { ...record, workspaceId });
-        save();
+    if (automatic) {
+      const stale = (opening.has(key) && opening.get(key) !== token)
+        || (attempted.has(key) && attempted.get(key) !== token)
+        || (existing?.attemptToken !== undefined && existing.attemptToken !== token);
+      if (stale) {
+        discard(options);
+        return;
       }
-      restore.claimed = true;
-    } else if (!records.has(key)) {
-      records.set(key, { plugin, id: options.id, workspaceId });
-      save();
     }
+    replay.delete(key);
     if (existing) {
-      disposeContent(mount(existing));
-      existing.panel.replaceChildren();
-      existing.content = undefined;
-      existing.options = options;
-      select(key);
+      if (options.title && existing.button.textContent !== options.title) {
+        existing.button.textContent = options.title;
+        existing.panel.setAttribute('aria-label', options.title);
+      }
+      existing.button.title = options.tooltip ?? options.title;
+      if (focus) {
+        focusWhenOpen.delete(key);
+        select(key);
+      } else if (!automatic) select(key);
       return;
     }
     const element = document.createElement('div');
@@ -261,20 +239,16 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     element.hidden = true;
     const button = document.createElement('button');
     button.setAttribute('role', 'tab');
-    button.textContent = options.title;
-    button.title = options.tooltip ?? options.title;
-    const close = document.createElement('button');
-    close.className = 'close-tab';
-    close.textContent = '×';
-    close.setAttribute('aria-label', `关闭 ${options.title}`);
+    const title = options.title || plugins.get(plugin)?.title || plugin;
+    button.textContent = title;
+    button.title = options.tooltip ?? title;
     const { scopeRoot, page: panel } = pluginPage(plugin, 'sidebar-panel');
     panel.hidden = true;
     panel.setAttribute('role', 'tabpanel');
-    panel.setAttribute('aria-label', options.title);
-    const tab: Tab = { key, element, button, panel, scopeRoot, workspaceId, options };
+    panel.setAttribute('aria-label', title);
+    const tab: Tab = { key, plugin, element, button, panel, scopeRoot, workspaceId, mount: options.mount, onClose: options.onClose, attemptToken: token };
     button.onclick = () => select(tab.key);
-    close.onclick = () => closeTab(tab.key);
-    element.append(button, close);
+    element.append(button);
     element.draggable = true;
     // A native drag swallows the click that would have chosen the tab, so the drag chooses it.
     dragSource(element, () => {
@@ -306,78 +280,227 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
           records.set(item, entry);
         }
       }
-      header.insertBefore(tabs.get(source)!.element, before === undefined ? viewPicker : tabs.get(before)!.element);
+      header.insertBefore(tabs.get(source)!.element, before === undefined ? null : tabs.get(before)!.element);
       save();
     };
     tabs.set(key, tab);
-    const ordered = orderedTabs();
-    header.insertBefore(element, ordered[ordered.indexOf(tab) + 1]?.element ?? viewPicker);
+    recordOf(plugin, workspaceId, options.id);
+    place(tab);
     content.append(scopeRoot);
-    if (restore) {
-      const scope = workspaceId ?? '';
-      if (registeringRestore) {
-        if (!inFront(tab) || !frontTab()) selected.set(scope, key);
+    attempted.delete(key);
+    opening.delete(key);
+    if (automatic) {
+      const picked = selected.get(workspaceId);
+      const hasPicked = picked !== undefined && tabs.has(picked);
+      if (focus || focusWhenOpen.has(key)) {
+        focusWhenOpen.delete(key);
+        if (workspaceId === active) select(key);
+        else selected.set(workspaceId, key);
+      } else if (workspaceId === active && !hasPicked) {
+        select(key, true);
+      } else if (!hasPicked) {
+        selected.set(workspaceId, key);
+      }
+      drawTabs();
+    } else {
+      select(key);
+    }
+    save();
+  };
+
+  const openMissing = (source: TabPlugin, workspaceId: string, request: OpenRequest = {}) => {
+    const focus = request.focus === true;
+    const rememberFocus = request.rememberFocus !== false;
+    const key = keyOf(source.id, workspaceId);
+    if (focus && rememberFocus) focusWhenOpen.add(key);
+    if (tabs.has(key)) {
+      if (focus) {
+        focusWhenOpen.delete(key);
+        select(key);
+      }
+      return;
+    }
+    if (opening.has(key)) {
+      replay.add(key);
+      return;
+    }
+    if (attempted.has(key) && !focus) return;
+    if (focus) attempted.delete(key);
+    if (workspacesKnown && !knownWorkspaces.has(workspaceId)) return;
+    const token = Symbol();
+    attempted.set(key, token);
+    opening.set(key, token);
+    const epoch = epochOf(workspaceId);
+    const register: UiContext['host']['tabs'] = (options) => {
+      if (epoch !== epochOf(workspaceId)) {
+        discard(options);
         return;
       }
-      if (tabs.has(selected.get(scope) ?? '')) { drawTab(tab); return; }
+      add(source.id, options, { workspaceId, focus, token });
+    };
+    const finish = (failed: boolean) => {
+      if (opening.get(key) !== token) return;
+      opening.delete(key);
+      const again = replay.delete(key);
+      if (!tabs.has(key) && focusWhenOpen.has(key)) {
+        focusWhenOpen.delete(key);
+        if (again) {
+          attempted.delete(key);
+          if (active === workspaceId && confirmed === active) openMissing(source, workspaceId, { focus: true, rememberFocus: false });
+          return;
+        }
+      }
+      if (failed) {
+        if (attempted.get(key) === token) attempted.delete(key);
+        if (again && !tabs.has(key) && active === workspaceId && confirmed === active) openMissing(source, workspaceId);
+        return;
+      }
+      if (again && attempted.get(key) === token) attempted.delete(key);
+      if (!tabs.has(key) && !attempted.has(key) && active === workspaceId && confirmed === active) openMissing(source, workspaceId);
+    };
+    void source.open(register).then(() => finish(false), () => finish(true));
+  };
+
+  const ensure = (workspaceId: string) => {
+    for (const source of plugins.values()) openMissing(source, workspaceId);
+  };
+  const scheduleEnsure = (id: string) => {
+    if (!plugins.size) return;
+    if ([...plugins.values()].every((source) => source.seen.has(id))) {
+      clearTimeout(fallbackTimers.get(id));
+      fallbackTimers.delete(id);
+      ensure(id);
+      return;
     }
-    select(key, restore !== undefined);
+    if (fallbackTimers.has(id)) return;
+    const timer = window.setTimeout(() => {
+      fallbackTimers.delete(id);
+      if (active === id && confirmed === id) ensure(id);
+    }, ACTIVE_FALLBACK);
+    fallbackTimers.set(id, timer);
+  };
+  const offActive = window.wangcai.subscribe('workspace:active', (value) => {
+    const id = (value as { workspaceId?: unknown } | null)?.workspaceId;
+    if (typeof id !== 'string' || (workspacesKnown && !knownWorkspaces.has(id))) return;
+    // A fresh report can make a plugin that declined earlier able to open now.
+    for (const source of plugins.values()) {
+      source.seen.add(id);
+      attempted.delete(keyOf(source.id, id));
+    }
+    if (id !== active || confirmed !== id) return;
+    clearTimeout(fallbackTimers.get(id));
+    fallbackTimers.delete(id);
+    // Plugin listeners on the same event update their own front before the tab opens.
+    queueMicrotask(() => { if (active === id && confirmed === id) ensure(id); });
+  });
+  const register = (plugin: string, title: string, open: TabPlugin['open']) => {
+    plugins.set(plugin, { id: plugin, title, open, seen: new Set() });
+    if (active !== undefined && confirmed === active) scheduleEnsure(active);
+  };
+  const ready = (id: string) => {
+    if (id !== active) return;
+    confirmed = id;
+    scheduleEnsure(id);
+  };
+
+  const settle = (id: string | undefined) => {
+    const same = id === active;
+    active = id;
+    if (!same) {
+      confirmed = undefined;
+      for (const timer of fallbackTimers.values()) clearTimeout(timer);
+      fallbackTimers.clear();
+    }
+    collapsed = false;
+    const wanted = selectedKey();
+    const wantedTab = tabs.get(wanted);
+    current = wantedTab && inFront(wantedTab) ? wanted : '';
+    showSelected();
+    if (same && active !== undefined && confirmed === active) scheduleEnsure(active);
+  };
+  const forgetWorkspace = (id: string) => {
+    epochs.set(id, epochOf(id) + 1);
+    for (const source of plugins.values()) {
+      source.seen.delete(id);
+      const key = keyOf(source.id, id);
+      attempted.delete(key);
+      opening.delete(key);
+      replay.delete(key);
+      focusWhenOpen.delete(key);
+    }
+    const timer = fallbackTimers.get(id);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      fallbackTimers.delete(id);
+    }
+    selected.delete(id);
+  };
+  // A tab whose workspace a provider stopped serving goes with it.
+  const closeGoneTabs = (ids: string[]) => {
+    const present = new Set(ids);
+    let changed = false;
+    const gone = new Set<string>();
+    for (const id of knownWorkspaces) if (!present.has(id)) gone.add(id);
+    for (const [key, record] of [...records]) {
+      const workspaceId = record.workspaceId;
+      if (workspaceId === undefined || present.has(workspaceId)) continue;
+      const tab = tabs.get(key);
+      if (tab) {
+        removeTab(tab);
+        gone.add(workspaceId);
+        changed = true;
+      } else if (!knownWorkspaces.has(workspaceId) || !records.delete(key)) continue;
+      else {
+        gone.add(workspaceId);
+        changed = true;
+      }
+    }
+    for (const id of gone) forgetWorkspace(id);
+    knownWorkspaces = present;
+    workspacesKnown = true;
+    if (current !== '' && !tabs.has(current)) current = '';
+    if (changed) save();
   };
 
   return {
     element: right,
-    rebind: rebindTabs,
     closeGone: closeGoneTabs,
-    close(target: unknown) {
-      // A plugin can finish closing a resource after the user has already switched tabs.
-      const record = target as Partial<TabRecord> | null;
-      if (typeof record?.plugin === 'string' && typeof record.id === 'string') {
-        closeTab(keyOf(record.plugin, record.workspaceId, record.id));
-      } else closeTab(current);
-    },
-    /** Brings an open tab of this plugin, in the workspace in front, to the front; false when there is none. */
-    reveal(plugin: string) {
-      const picked = orderedTabs().find((tab) => records.get(tab.key)!.plugin === plugin && inFront(tab));
-      if (!picked) return false;
-      select(picked.key);
-      return true;
-    },
     settle,
+    ready,
+    register,
     takeKeys,
     takesKeys,
-    open,
-    addView(title: string, open: () => void) {
-      const item = document.createElement('button');
-      item.textContent = title;
-      item.onclick = () => { open(); viewMenu.hidePopover(); };
-      viewMenu.append(item);
+    open(plugin: string, options: TabOptions) {
+      add(plugin, options);
     },
-    async restore(openView: (record: TabRecord, register: (options: TabOptions) => void) => Promise<void> | undefined) {
-      if (!records.size) return;
-      const pending: (Promise<void> | undefined)[] = [];
-      try {
-        for (const [key, record] of [...records]) {
-          if (records.get(key) !== record || tabs.has(key)) continue;
-          const registration = { record };
-          // A plugin may open through the context it saved from mount().
-          registeringRestore = registration;
-          pending.push(openView(record, (options) => open(record.plugin, options, registration)));
-        }
-      } finally {
-        registeringRestore = undefined;
-        const key = selectedKey();
-        if (key !== current && tabs.has(key)) select(key);
-        else {
-          setSidebarHidden();
-          drawTabs();
-        }
+    /** Brings this plugin's tab in the workspace in front to the front, opening its default state when needed. */
+    reveal(plugin: string) {
+      const source = plugins.get(plugin);
+      if (active === undefined) return source !== undefined;
+      const key = keyOf(plugin, active);
+      const tab = tabs.get(key);
+      if (tab) {
+        select(key);
+        return true;
       }
-      await Promise.all(pending);
+      if (source) {
+        openMissing(source, active, { focus: true });
+        return true;
+      }
+      return false;
     },
     dispose() {
+      offActive();
+      for (const timer of fallbackTimers.values()) clearTimeout(timer);
+      fallbackTimers.clear();
       document.removeEventListener('scroll', onScroll, true);
       for (const tab of tabs.values()) if (tab.content) disposeContent(tab.content);
       tabs.clear();
+      plugins.clear();
+      attempted.clear();
+      opening.clear();
+      replay.clear();
+      focusWhenOpen.clear();
     },
   };
 }

@@ -12,9 +12,8 @@
 一个绑定能做三件事：发事件（`{ event, data }`：订阅它的插件、窗口里订阅它的视图都会收到）、调 `commands` 里的函数
 （`{ command, args }`，`commands` 是 `init.ts` 顶层的一张表，名字对应函数），或跑脚本（`{ run }`）。
 
-发 `core:close-tab` 关掉当前标签页。异步操作完成后要关掉原来的标签页，可以带上 `data: { plugin, id, workspaceId }`，
-目标已关闭就不再处理。发 `core:show-view` 带 `data: { plugin }` 则把那个插件的视图
-切到前台，没开就打开（工作区插件是切到它的工作区），并把焦点交给它。
+右侧边栏为每个注册的标签页插件常驻一个标签页，每个工作区都有自己的全部标签页；标签页不能新建或关闭，没有工作区时不显示标签页。
+发 `core:show-view` 带 `data: { plugin }` 把那个插件的视图切到前台（工作区插件是切到它的工作区），并把焦点交给它。
 窗口是「工作区侧栏、工作区页面、右侧边栏当前标签页」三格一排：发 `core:focus-left` 把焦点交给左边一格，
 发 `core:focus-right` 交给右边一格，没有地方放焦点的那一格跳过，走到头就不再动。
 `init.ts` 的绑定和插件的 `keys` 都把 `event` 写成这几个名字之一即可。
@@ -48,7 +47,6 @@ Core 自带的键位（都是 `global`）：
 
 | 键 | 作用 |
 | --- | --- |
-| `<leader>w` | 关闭当前标签页 |
 | `<leader>ut` | 选择主题 |
 | `<C-h>` | 焦点左移一格 |
 | `<C-l>` | 焦点右移一格 |
@@ -98,7 +96,7 @@ export default {
 
 插件在 `main.cjs` 里用 `exports.keys = { … }` 声明键位，写法与 `init.ts` 的 `keys` 相同，动作只能发事件或跑自己
 的 `run`。插件的其他导出（`activate`、`config` 等）见[插件手册](https://github.com/lengmoXXL/WangCai/blob/main/docs/plugins.md)。
-插件要有看得见的页面，它的 local 键才生效——没有 `open` 导出时显示的主视图，或它已经打开的侧栏标签页；否则绑定得写
+插件要有看得见的页面，它的 local 键才生效——没有 `open` 导出时显示的主视图，或它的侧栏标签页；否则绑定得写
 `global: true`。
 
 改完 `init.ts` 要重启 App 才生效。
