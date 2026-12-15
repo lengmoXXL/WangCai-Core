@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { until, withHome, withWindow } = require('@lengmoxxl/wangcai-testkit');
-const { mockWorkspace, mockWorkspaceRow, openView, plugin, untilTabs, viewPlugin, viewTabs, watch } = require('./core-ui.cjs');
+const { inFront, mockWorkspace, mockWorkspaceRow, openView, plugin, untilTabs, viewPlugin, viewTabs, watch, workspaces } = require('./core-ui.cjs');
 
 test('a failed default open is reported and can be retried from a key', () => {
   const view = plugin('reader', {
@@ -67,6 +67,12 @@ test('sidebar tabs can be dragged into a new order and remember it', { timeout: 
   await untilTabs(page, ['文件', '终端'], 'and letting go on the other side puts it back');
   await tab('终端').dragTo(tab('文件'), { targetPosition: { x: 4, y: 18 } });
   await untilTabs(page, ['终端', '文件'], 'the tab is ordered again');
+  await workspaces(page, 1);
+  await inFront(page, 'w2');
+  await untilTabs(page, ['终端', '文件'], 'a new workspace keeps the same global tab order');
+  await page.locator('.workspace[data-workspace=w1]').click();
+  await inFront(page, 'w1');
+  await untilTabs(page, ['终端', '文件'], 'the order is shared across workspaces');
   await close();
   ({ page, close } = await open());
   watch(page, errors);

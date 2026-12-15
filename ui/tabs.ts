@@ -64,6 +64,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
   const ACTIVE_FALLBACK = 400;
   const fallbackTimers = new Map<string, number>();
   const records = new Map<string, TabRecord>();
+  const pluginOrder: string[] = [];
   let dragging: string | undefined;
   let knownWorkspaces = new Set<string>();
   let workspacesKnown = false;
@@ -73,11 +74,25 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     if (record.workspaceId === undefined) continue;
     const key = keyOf(record.plugin, record.workspaceId);
     if (!records.has(key)) records.set(key, record);
+    if (!pluginOrder.includes(record.plugin)) pluginOrder.push(record.plugin);
   }
-  const orderedTabs = () => [...records.keys()].flatMap((key) => tabs.get(key) ?? []);
+  const rankOf = (plugin: string) => {
+    const at = pluginOrder.indexOf(plugin);
+    return at < 0 ? pluginOrder.length : at;
+  };
   const inFront = (tab: Tab) => tab.workspaceId === active;
   const visibleTabs = () => [...tabs.values()].filter(inFront);
-  const save = () => { void call('save-tabs', [...records.values()]); };
+  // The saved record order is how the global tab order survives a restart, so write it in pluginOrder.
+  const save = () => {
+    const entries = [...records.values()].sort((a, b) => rankOf(a.plugin) - rankOf(b.plugin));
+    void call('save-tabs', entries);
+  };
+  const syncOrder = () => {
+    const sorted = [...tabs.values()].sort((a, b) => rankOf(a.plugin) - rankOf(b.plugin));
+    if (sorted.some((tab, index) => header.children[index] !== tab.element) || header.children.length !== sorted.length) {
+      header.append(...sorted.map((tab) => tab.element));
+    }
+  };
 
   const toggle = document.createElement('button');
   toggle.className = 'sidebar-toggle';
@@ -190,12 +205,6 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     records.set(key, record);
     return record;
   };
-  const place = (tab: Tab) => {
-    const ordered = orderedTabs();
-    const at = ordered.indexOf(tab);
-    const next = at < 0 ? undefined : ordered.slice(at + 1).find((item) => item.element.parentElement === header);
-    header.insertBefore(tab.element, next?.element ?? null);
-  };
 
   const add = (plugin: string, options: TabOptions, placement?: Placement) => {
     const automatic = placement !== undefined;
@@ -264,28 +273,21 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     onDragLeave(element);
     element.ondrop = (event) => {
       event.preventDefault();
-      const source = dragging!;
-      const after = element.dataset.drop === 'after';
-      const visible = orderedTabs().filter(inFront);
-      const before = after ? visible[visible.indexOf(tab) + 1]?.key : tab.key;
-      if (source === before) return;
-      const record = records.get(source)!;
-      records.delete(source);
-      if (before === undefined) records.set(source, record);
-      else {
-        const entries = [...records];
-        records.clear();
-        for (const [item, entry] of entries) {
-          if (item === before) records.set(source, record);
-          records.set(item, entry);
-        }
-      }
-      header.insertBefore(tabs.get(source)!.element, before === undefined ? null : tabs.get(before)!.element);
+      const source = dragging;
+      const sourcePlugin = source === undefined ? undefined : tabs.get(source)?.plugin;
+      if (sourcePlugin === undefined || sourcePlugin === tab.plugin) return;
+      const from = pluginOrder.indexOf(sourcePlugin);
+      let target = pluginOrder.indexOf(tab.plugin);
+      if (from < 0 || target < 0) return;
+      pluginOrder.splice(from, 1);
+      if (from < target) target -= 1;
+      pluginOrder.splice(target + (element.dataset.drop === 'after' ? 1 : 0), 0, sourcePlugin);
+      syncOrder();
       save();
     };
     tabs.set(key, tab);
     recordOf(plugin, workspaceId, options.id);
-    place(tab);
+    syncOrder();
     content.append(scopeRoot);
     attempted.delete(key);
     opening.delete(key);
@@ -394,6 +396,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     queueMicrotask(() => { if (active === id && confirmed === id) ensure(id); });
   });
   const register = (plugin: string, title: string, open: TabPlugin['open']) => {
+    if (!pluginOrder.includes(plugin)) pluginOrder.push(plugin);
     plugins.set(plugin, { id: plugin, title, open, seen: new Set() });
     if (active !== undefined && confirmed === active) scheduleEnsure(active);
   };
