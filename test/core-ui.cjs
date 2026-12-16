@@ -24,7 +24,7 @@ const openView = async (page, name) => {
 
 const viewTabs = (page) => page.locator('.sidebar-tab:visible');
 
-// A sidebar view whose tab panel draws nothing by default: Core keeps a tab for it in every workspace.
+// A sidebar view whose tab panel draws nothing by default: Core keeps one permanent tab for it, shared by every workspace.
 //
 // `draw` is handed the panel of the tab Core opens, and Core calls what it returns when that tab closes, so it returns
 // a disposer.

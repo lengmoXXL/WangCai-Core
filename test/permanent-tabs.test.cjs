@@ -1,9 +1,9 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { until, withWindow } = require('@lengmoxxl/wangcai-testkit');
-const { inFront, mockWorkspace, mockWorkspaceRow, plugin, untilTabs, viewPlugin, workspaces } = require('./core-ui.cjs');
+const { inFront, keysIn, mockWorkspace, mockWorkspaceRow, openView, plugin, untilTabs, viewPlugin, workspacePage, workspaces } = require('./core-ui.cjs');
 
-test('every registered plugin has a permanent tab in every workspace', { timeout: 180000 }, () => {
+test('every registered plugin has one permanent tab shared by all workspaces', { timeout: 180000 }, () => {
   const view = (id, title) => plugin(id, { 'ui.js': `
 export const title = ${JSON.stringify(title)};
 export function mount() {}
@@ -31,18 +31,109 @@ export function open({ host }, record) {
 
     await page.locator('.workspace[data-workspace=w2]').click();
     await inFront(page, 'w2');
-    await untilTabs(page, ['文件', '终端'], 'the second workspace has its own tabs');
+    await untilTabs(page, ['文件', '终端'], 'the shared tabs stay while the second workspace content opens');
     await panel.locator('input').fill('kept-w2');
     await page.locator('.workspace[data-workspace=w1]').click();
     await inFront(page, 'w1');
-    await untilTabs(page, ['文件', '终端'], 'the first workspace keeps its tabs');
+    await untilTabs(page, ['文件', '终端'], 'the shared tabs stay when switching back');
     assert.equal(await panel.locator('input').inputValue(), 'kept-w1');
 
     await workspaces(page, 1);
     await page.locator('.workspace[data-workspace=w3]').waitFor();
     await inFront(page, 'w3');
-    await untilTabs(page, ['文件', '终端'], 'a new workspace gets every plugin tab');
+    await untilTabs(page, ['文件', '终端'], 'a new workspace shows the same shared tabs');
     assert.equal(await panel.locator('input').inputValue(), 'default');
+    assert.deepEqual(errors, []);
+  });
+});
+
+test('switching workspace keeps the same tab strip and selection, refreshing only the content', { timeout: 180000 }, () => {
+  const view = (id, title) => plugin(id, { 'ui.js': `
+export const title = ${JSON.stringify(title)};
+export function mount() {}
+export function open({ host }) {
+  host.tabs({ id: ${JSON.stringify(id)}, title: ${JSON.stringify(title)}, mount(panel) {
+    panel.append(document.createElement('input'));
+    return { dispose() {} };
+  } });
+}
+` });
+  return withWindow('wangcai-shared-strip', {
+    workspaces: [mockWorkspace({ rows: ['w1', 'w2'].map(mockWorkspaceRow) })],
+    tabs: [view('one', '一'), view('two', '二')],
+  }, async ({ page, errors }) => {
+    await inFront(page, 'w1');
+    await untilTabs(page, ['一', '二']);
+    // Select the second tab, so a per-workspace selection would have to be re-made on every switch.
+    await openView(page, '二');
+    const input = page.locator('.sidebar-panel:visible input');
+    await input.fill('w1');
+    await page.evaluate(() => {
+      window.tabNodes = [...document.querySelectorAll('.sidebar-tab')];
+      window.tabButtons = [...document.querySelectorAll('.sidebar-tab [role=tab]')];
+    });
+
+    const stableStrip = () => page.evaluate(() => {
+      const tabs = [...document.querySelectorAll('.sidebar-tab')];
+      const buttons = [...document.querySelectorAll('.sidebar-tab [role=tab]')];
+      return {
+        sameTabs: tabs.length === window.tabNodes.length && tabs.every((tab, at) => tab === window.tabNodes[at]),
+        sameButtons: buttons.length === window.tabButtons.length && buttons.every((button, at) => button === window.tabButtons[at]),
+        names: buttons.map((button) => button.textContent),
+        selected: buttons.map((button) => button.getAttribute('aria-selected')),
+      };
+    });
+
+    await page.locator('.workspace[data-workspace=w2]').click();
+    await inFront(page, 'w2');
+    await until(async () => (await input.inputValue()) === '');
+    assert.deepEqual(await stableStrip(), {
+      sameTabs: true, sameButtons: true, names: ['一', '二'], selected: ['false', 'true'],
+    }, 'the second workspace reuses the very same tabs and keeps the chosen one');
+    await input.fill('w2');
+
+    await page.locator('.workspace[data-workspace=w1]').click();
+    await inFront(page, 'w1');
+    await until(async () => (await input.inputValue()) === 'w1');
+    assert.deepEqual(await stableStrip(), {
+      sameTabs: true, sameButtons: true, names: ['一', '二'], selected: ['false', 'true'],
+    }, 'switching back reuses the same tabs and selection again');
+    assert.deepEqual(errors, []);
+  });
+});
+
+test('a late content open for the selected tab does not steal focus from the workspace page', { timeout: 180000 }, () => {
+  const view = plugin('slow', { 'ui.js': `
+let calls = 0;
+export const title = '慢';
+export function mount() {}
+export async function open({ host }) {
+  const n = ++calls;
+  if (n === 2) await new Promise(resolve => { window.release = resolve; });
+  host.tabs({ id: 'slow', title: '慢', mount(panel) {
+    const input = document.createElement('input');
+    panel.append(input);
+    return { onSelect: () => input.focus(), dispose() {} };
+  } });
+}
+` });
+  return withWindow('wangcai-late-open-focus', {
+    workspaces: [mockWorkspace({ rows: ['w1', 'w2'].map(mockWorkspaceRow), ui: workspacePage })],
+    tabs: [view],
+  }, async ({ page, errors }) => {
+    await inFront(page, 'w1');
+    await untilTabs(page, ['慢']);
+    await page.locator('.workspace[data-workspace=w2]').click();
+    await inFront(page, 'w2');
+    // The switch hands the keys to the workspace page, and the reader is typing there.
+    await keysIn(page, 'workspace');
+    await page.keyboard.type('x');
+    await page.waitForFunction(() => typeof window.release === 'function');
+    await page.evaluate(() => window.release());
+    await until(async () => (await page.locator('.sidebar-panel[data-plugin=slow]:visible input').count()) === 1);
+    // The content mounted, but the keys stay with the field the reader is typing in.
+    await keysIn(page, 'workspace');
+    assert.equal(await page.locator('.desktop-main [data-plugin=workspace] input').inputValue(), 'x');
     assert.deepEqual(errors, []);
   });
 });
@@ -188,7 +279,7 @@ export function open({ host }) {
   assert.equal(await page.locator('.sidebar-tab').count(), 1);
   assert.deepEqual(await page.evaluate(() => window.calls), [1, 2]);
   const records = await page.evaluate(() => window.wangcai.call('tabs'));
-  assert.deepEqual(records.map(({ plugin: id, workspaceId }) => [id, workspaceId]), [['slow', 'w1']]);
+  assert.deepEqual(records.map(({ plugin, id, workspaceId }) => [plugin, id, workspaceId]), [['slow', 'slow', undefined]]);
   assert.deepEqual(errors, []);
 }));
 
@@ -250,6 +341,41 @@ export async function open({ host }) {
   await page.locator('.notification.error', { hasText: 'boom' }).waitFor();
   await until(() => page.locator('.sidebar-panel[data-plugin=slow]').isVisible());
   assert.deepEqual(await page.evaluate(() => window.calls), [1, 2]);
+  assert.deepEqual(errors, []);
+}));
+
+test('a superseded open callback does not close the plugin state of the winning attempt', { timeout: 180000 }, () => withWindow('wangcai-permanent-stale-open', {
+  workspaces: [mockWorkspace({ rows: [mockWorkspaceRow('w1')] })],
+  tabs: [plugin('slow', { 'ui.js': `
+let calls = 0;
+export const title = '慢';
+export function mount() {}
+export function open({ host }) {
+  const n = ++calls;
+  (window.pending ??= []).push(() => host.tabs({ id: 'slow', title: '慢', onClose() {
+    window.closes = [...(window.closes ?? []), n];
+  }, mount(panel) {
+    const input = document.createElement('input');
+    input.value = 'call ' + n;
+    panel.append(input);
+    return { dispose() {} };
+  } }));
+}
+` })],
+}, async ({ page, errors }) => {
+  await inFront(page, 'w1');
+  await page.waitForFunction(() => window.pending?.length === 1);
+  // A fresh report while the first callback is still pending starts a newer attempt.
+  await page.evaluate(() => window.wangcai.call('publish', 'workspace:active', {
+    machine: { id: 'local', name: '本机', host: 'local' }, sessionId: 's1', workspaceId: 'w1', name: '~',
+  }));
+  await page.waitForFunction(() => window.pending?.length === 2);
+  await page.evaluate(() => { window.pending[0](); });
+  await page.waitForTimeout(300);
+  await page.evaluate(() => { window.pending[1](); });
+  await untilTabs(page, ['慢']);
+  await until(async () => (await page.locator('.sidebar-panel:visible input').inputValue()) === 'call 2');
+  assert.deepEqual(await page.evaluate(() => window.closes ?? []), []);
   assert.deepEqual(errors, []);
 }));
 
@@ -511,7 +637,7 @@ test('reusing a closed id selects it through the provider again', { timeout: 180
   assert.deepEqual(errors, []);
 }));
 
-test('closing one workspace disposes its tabs and leaves another workspace intact', { timeout: 180000 }, () => withWindow('wangcai-permanent-close-one', {
+test('closing one workspace disposes its content and leaves another workspace intact', { timeout: 180000 }, () => withWindow('wangcai-permanent-close-one', {
   workspaces: [mockWorkspace({ rows: ['w1', 'w2'].map(mockWorkspaceRow) })],
   tabs: [plugin('probe', { 'ui.js': `
 let calls = 0;

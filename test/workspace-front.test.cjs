@@ -79,7 +79,7 @@ test('a delayed workspace refresh cannot undo a newer workspace and its tabs', {
 
   await request('release');
   assert.equal(await selected.getAttribute('data-workspace'), 'w2', 'the late response cannot restore the old selection');
-  assert.equal(await viewTabs(page).count(), 1, 'the tab belonging to the new workspace stays open');
+  assert.equal(await viewTabs(page).count(), 1, 'the shared tab stays open');
   assert.equal(selectedBeforeRelease, 'w2', 'creating a workspace can finish using the newer response');
   assert.deepEqual(errors, []);
 }));

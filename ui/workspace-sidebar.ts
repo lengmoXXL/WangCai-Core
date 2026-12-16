@@ -21,10 +21,10 @@ type WorkspaceGit = { branch: string; ahead: number; behind: number; dirty: bool
 
 /** What the list asks of the tab strip, which is the one that holds every tab. */
 interface WorkspaceTabs {
-  /** The tabs whose workspace is not among these ids are closed. */
+  /** The content of workspaces not among these ids is closed; a shared tab goes only when its last workspace does. */
   closeGone(ids: string[]): void;
   settle(id: string | undefined): void;
-  /** The provider has selected this workspace, so its plugins can open their default tabs for it. */
+  /** The provider has selected this workspace, so its plugins can open their default content for it. */
   ready(id: string): void;
   /** The keys go to this page, else to the tab in front, else to the page in the main pane. */
   takeKeys(page?: HTMLElement): void;

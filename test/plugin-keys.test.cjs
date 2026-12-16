@@ -56,7 +56,7 @@ test('a workspace provider key switches to its workspace', { timeout: 180000 }, 
 test('a key naming the workspace in front hands that provider its page, not the tab in front', { timeout: 180000 }, () => {
   const lists = {
     workspaces: [provider()],
-    // A tab drawn in every workspace: without the page the key names, the keys would go to its panel.
+    // A shared permanent tab: without the page the key names, the keys would go to its panel.
     tabs: [viewPlugin('view', '视图', { draw: fieldPanel })],
   };
   return withHome('wangcai-plugin-workspace-in-front', lists, async ({ open }) => {

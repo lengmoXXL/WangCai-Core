@@ -13,6 +13,22 @@ type TabPlugin = {
 };
 type OpenRequest = { focus?: boolean; rememberFocus?: boolean };
 type Placement = { workspaceId: string; focus: boolean; token: symbol };
+// A tab is shared by every workspace; each workspace has its own content inside it.
+type Variant = {
+  workspaceId: string;
+  mount: TabOptions['mount'];
+  onClose?: TabOptions['onClose'];
+  scopeRoot: HTMLElement;
+  panel: HTMLElement;
+  content?: TabContent;
+  attemptToken?: symbol;
+};
+type Tab = {
+  plugin: string;
+  element: HTMLElement;
+  button: HTMLButtonElement;
+  variants: Map<string, Variant>;
+};
 
 export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement | undefined) {
   // Scroll events do not bubble, so only a capture-phase listener can see the sidebar panels scroll.
@@ -38,16 +54,10 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
   const content = document.createElement('div');
   content.className = 'sidebar-content';
   right.append(header, content);
-  type Tab = {
-    key: string; plugin: string; element: HTMLElement; button: HTMLButtonElement; panel: HTMLElement; scopeRoot: HTMLElement;
-    mount: TabOptions['mount']; onClose?: TabOptions['onClose'];
-    content?: TabContent; workspaceId: string; attemptToken?: symbol;
-  };
   let active: string | undefined;
   let confirmed: string | undefined;
   let current = '';
   let collapsed = false;
-  const selected = new Map<string, string>();
   const tabs = new Map<string, Tab>();
   const plugins = new Map<string, TabPlugin>();
   // In-flight and declined default opens carry a token so an old attempt can never clear a newer one.
@@ -68,20 +78,17 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
   let dragging: string | undefined;
   let knownWorkspaces = new Set<string>();
   let workspacesKnown = false;
-  // One permanent tab per plugin in each workspace, known by the pair.
-  const keyOf = (plugin: string, workspaceId: string) => JSON.stringify([plugin, workspaceId]);
+  // Open attempts and their retries are tracked per plugin and workspace.
+  const scopeKey = (plugin: string, workspaceId: string) => JSON.stringify([plugin, workspaceId]);
   for (const record of await call<TabRecord[]>('tabs')) {
-    if (record.workspaceId === undefined) continue;
-    const key = keyOf(record.plugin, record.workspaceId);
-    if (!records.has(key)) records.set(key, record);
-    if (!pluginOrder.includes(record.plugin)) pluginOrder.push(record.plugin);
+    if (!record || typeof record.plugin !== 'string' || records.has(record.plugin)) continue;
+    records.set(record.plugin, { plugin: record.plugin, id: record.id });
+    pluginOrder.push(record.plugin);
   }
   const rankOf = (plugin: string) => {
     const at = pluginOrder.indexOf(plugin);
     return at < 0 ? pluginOrder.length : at;
   };
-  const inFront = (tab: Tab) => tab.workspaceId === active;
-  const visibleTabs = () => [...tabs.values()].filter(inFront);
   // The saved record order is how the global tab order survives a restart, so write it in pluginOrder.
   const save = () => {
     const entries = [...records.values()].sort((a, b) => rankOf(a.plugin) - rankOf(b.plugin));
@@ -93,6 +100,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
       header.append(...sorted.map((tab) => tab.element));
     }
   };
+  const variantOf = (plugin: string, workspaceId: string) => tabs.get(plugin)?.variants.get(workspaceId);
 
   const toggle = document.createElement('button');
   toggle.className = 'sidebar-toggle';
@@ -100,59 +108,55 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
   toggle.setAttribute('aria-label', '切换右侧栏');
   toggle.setAttribute('aria-expanded', 'false');
   root.append(toggle);
-  const setSidebarHidden = (hidden = collapsed || !visibleTabs().length) => {
+  const setSidebarHidden = (hidden = collapsed || active === undefined || !tabs.size) => {
     right.hidden = hidden;
     toggle.setAttribute('aria-expanded', String(!hidden));
   };
 
-  const drawTab = (tab: Tab) => {
-    const visible = inFront(tab);
-    const isCurrent = tab.key === current;
-    tab.element.hidden = !visible;
-    tab.button.setAttribute('aria-selected', String(isCurrent));
-    tab.panel.hidden = !visible || !isCurrent;
+  const drawTabs = () => {
+    const shown = active !== undefined;
+    for (const tab of tabs.values()) {
+      const isCurrent = tab.plugin === current;
+      tab.element.hidden = !shown;
+      tab.button.setAttribute('aria-selected', String(isCurrent));
+      for (const [workspaceId, variant] of tab.variants) {
+        variant.panel.hidden = !shown || !isCurrent || workspaceId !== active;
+      }
+    }
   };
-  const drawTabs = () => { for (const tab of tabs.values()) drawTab(tab); };
-  const frontTab = () => {
-    const tab = right.hidden ? undefined : tabs.get(current);
-    return tab && inFront(tab) ? tab : undefined;
+  const frontVariant = () => {
+    if (right.hidden || active === undefined) return;
+    return variantOf(current, active);
   };
-  const mount = (tab: Tab, showing = false): TabContent => {
+  const mount = (variant: Variant, showing = false): TabContent => {
     try {
-      const mounted = tab.content ??= tab.mount(tab.panel);
+      const mounted = variant.content ??= variant.mount(variant.panel);
       if (showing) mounted.onSelect?.();
       return mounted;
     } catch (error) {
       const message = document.createElement('div');
       message.className = 'plugin-error';
-      message.textContent = `${tab.panel.dataset.plugin}: ${error instanceof Error ? error.message : String(error)}`;
-      tab.panel.prepend(message);
-      const mounted = tab.content;
-      return tab.content = { dispose: () => mounted?.dispose() };
+      message.textContent = `${variant.panel.dataset.plugin}: ${error instanceof Error ? error.message : String(error)}`;
+      variant.panel.prepend(message);
+      const mounted = variant.content;
+      return variant.content = { dispose: () => mounted?.dispose() };
     }
   };
   const showSelected = () => {
     setSidebarHidden();
     drawTabs();
-    const tab = frontTab();
-    if (tab) mount(tab, true);
+    const variant = frontVariant();
+    if (variant) mount(variant, true);
   };
-  const selectedKey = () => active === undefined ? '' : selected.get(active) ?? '';
-  const takeKeys = (page?: HTMLElement) => handKeysTo(page ?? frontTab()?.panel ?? mainPage());
+  const takeKeys = (page?: HTMLElement) => handKeysTo(page ?? frontVariant()?.panel ?? mainPage());
   // Whether the sidebar has a tab in front to hand the keys to: without one it is not a pane that can take them.
-  const takesKeys = () => frontTab() !== undefined;
-  const select = (key: string, restoring = false) => {
-    const tab = tabs.get(key);
-    if (tab) selected.set(tab.workspaceId, key);
+  const takesKeys = () => frontVariant() !== undefined;
+  const select = (plugin: string, restoring = false) => {
+    const tab = tabs.get(plugin);
     if (!restoring) collapsed = false;
-    if (tab && !inFront(tab)) {
-      setSidebarHidden();
-      drawTab(tab);
-      return;
-    }
-    current = tab ? key : '';
+    current = tab ? plugin : '';
     // The plugin's mount and onSelect can focus controls while the user is typing elsewhere.
-    const panel = restoring && document.activeElement !== document.body ? tab?.panel : undefined;
+    const panel = restoring && document.activeElement !== document.body ? variantOf(plugin, active ?? '')?.panel : undefined;
     if (panel) panel.inert = true;
     try {
       showSelected();
@@ -167,43 +171,46 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     setSidebarHidden(collapsed);
     // Hiding the sidebar, and showing it with no tab in front, hand the keys over here: `select` goes through `showSelected`,
     // which sets the sidebar's visibility from the tab count, so it would undo the hide or hide an empty sidebar again.
-    if (frontTab()) select(current);
+    if (frontVariant()) select(current);
     else takeKeys();
   };
 
   const disposeContent = (content: TabContent) => {
     void disposeSafely(() => content.dispose());
   };
-  // A rejected open still has to release what mount() set up, as closing a tab does.
-  const discard = (options: TabOptions) => {
+  // A rejected open still has to release what mount() set up, as closing a tab does. A superseded attempt is not a
+  // tab closing, so it only disposes its mount and leaves the plugin's own resource to the attempt that won.
+  const discard = (options: TabOptions, closing = true) => {
     let content: TabContent | undefined;
     try { content = options.mount(document.createElement('div')); } catch (error) { console.error(error); }
-    try { options.onClose?.(); } catch (error) { console.error(error); }
+    if (closing) try { options.onClose?.(); } catch (error) { console.error(error); }
     if (content) disposeContent(content);
   };
   const removeTab = (tab: Tab) => {
-    const { key } = tab;
-    // Plugins can keep state from open() in the disposer returned by mount().
-    const content = mount(tab);
-    try { tab.onClose?.(); } catch (error) { console.error(error); }
-    disposeContent(content);
     tab.element.remove();
-    tab.scopeRoot.remove();
-    tabs.delete(key);
-    records.delete(key);
-    if (selected.get(tab.workspaceId) === key) selected.delete(tab.workspaceId);
+    tabs.delete(tab.plugin);
+    records.delete(tab.plugin);
+    if (current === tab.plugin) current = '';
+  };
+  const removeVariant = (tab: Tab, variant: Variant) => {
+    // Plugins can keep state from open() in the disposer returned by mount().
+    const content = mount(variant);
+    try { variant.onClose?.(); } catch (error) { console.error(error); }
+    disposeContent(content);
+    variant.scopeRoot.remove();
+    tab.variants.delete(variant.workspaceId);
+    const key = scopeKey(tab.plugin, variant.workspaceId);
     attempted.delete(key);
     opening.delete(key);
     replay.delete(key);
     focusWhenOpen.delete(key);
+    if (!tab.variants.size) removeTab(tab);
   };
-  const recordOf = (plugin: string, workspaceId: string, id: string) => {
-    const key = keyOf(plugin, workspaceId);
-    const existing = records.get(key);
-    if (existing && existing.plugin === plugin && existing.id === id && existing.workspaceId === workspaceId) return existing;
-    const record = { ...(existing ?? {}), plugin, id, workspaceId };
-    records.set(key, record);
-    return record;
+  const updateRecord = (plugin: string, id: string) => {
+    const existing = records.get(plugin);
+    if (existing?.id === id) return false;
+    records.set(plugin, { plugin, id });
+    return true;
   };
 
   const add = (plugin: string, options: TabOptions, placement?: Placement) => {
@@ -219,106 +226,106 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
       discard(options);
       return;
     }
-    const key = keyOf(plugin, workspaceId);
-    const existing = tabs.get(key);
+    const key = scopeKey(plugin, workspaceId);
+    let tab = tabs.get(plugin);
+    const existing = tab?.variants.get(workspaceId);
     if (automatic) {
       const stale = (opening.has(key) && opening.get(key) !== token)
         || (attempted.has(key) && attempted.get(key) !== token)
         || (existing?.attemptToken !== undefined && existing.attemptToken !== token);
       if (stale) {
-        discard(options);
+        discard(options, false);
         return;
       }
     }
     replay.delete(key);
     if (existing) {
-      if (options.title && existing.button.textContent !== options.title) {
-        existing.button.textContent = options.title;
+      if (options.title && tab!.button.textContent !== options.title) {
+        tab!.button.textContent = options.title;
         existing.panel.setAttribute('aria-label', options.title);
       }
-      existing.button.title = options.tooltip ?? options.title;
+      tab!.button.title = options.tooltip ?? options.title;
       if (focus) {
         focusWhenOpen.delete(key);
-        select(key);
-      } else if (!automatic) select(key);
+        if (workspaceId === active) select(plugin);
+      } else if (!automatic) select(plugin);
       return;
     }
-    const element = document.createElement('div');
-    element.className = 'sidebar-tab';
-    element.hidden = true;
-    const button = document.createElement('button');
-    button.setAttribute('role', 'tab');
     const title = options.title || plugins.get(plugin)?.title || plugin;
-    button.textContent = title;
-    button.title = options.tooltip ?? title;
+    if (!tab) {
+      const element = document.createElement('div');
+      element.className = 'sidebar-tab';
+      element.hidden = true;
+      const button = document.createElement('button');
+      button.setAttribute('role', 'tab');
+      button.textContent = title;
+      button.title = options.tooltip ?? title;
+      tab = { plugin, element, button, variants: new Map() };
+      button.onclick = () => select(plugin);
+      element.append(button);
+      element.draggable = true;
+      // A native drag swallows the click that would have chosen the tab, so the drag chooses it.
+      dragSource(element, () => {
+        dragging = plugin;
+        select(plugin);
+      }, () => { dragging = undefined; }, header);
+      element.ondragover = (event) => {
+        if (dragging === undefined || dragging === plugin) return;
+        event.preventDefault();
+        const box = element.getBoundingClientRect();
+        element.dataset.drop = event.clientX < box.left + box.width / 2 ? 'before' : 'after';
+      };
+      onDragLeave(element);
+      element.ondrop = (event) => {
+        event.preventDefault();
+        const sourcePlugin = dragging;
+        if (sourcePlugin === undefined || sourcePlugin === plugin) return;
+        const from = pluginOrder.indexOf(sourcePlugin);
+        let target = pluginOrder.indexOf(plugin);
+        if (from < 0 || target < 0) return;
+        pluginOrder.splice(from, 1);
+        if (from < target) target -= 1;
+        pluginOrder.splice(target + (element.dataset.drop === 'after' ? 1 : 0), 0, sourcePlugin);
+        syncOrder();
+        save();
+      };
+      tabs.set(plugin, tab);
+      syncOrder();
+    }
     const { scopeRoot, page: panel } = pluginPage(plugin, 'sidebar-panel');
     panel.hidden = true;
     panel.setAttribute('role', 'tabpanel');
     panel.setAttribute('aria-label', title);
-    const tab: Tab = { key, plugin, element, button, panel, scopeRoot, workspaceId, mount: options.mount, onClose: options.onClose, attemptToken: token };
-    button.onclick = () => select(tab.key);
-    element.append(button);
-    element.draggable = true;
-    // A native drag swallows the click that would have chosen the tab, so the drag chooses it.
-    dragSource(element, () => {
-      dragging = tab.key;
-      select(tab.key);
-    }, () => { dragging = undefined; }, header);
-    element.ondragover = (event) => {
-      if (dragging === undefined || dragging === tab.key) return;
-      event.preventDefault();
-      const box = element.getBoundingClientRect();
-      element.dataset.drop = event.clientX < box.left + box.width / 2 ? 'before' : 'after';
-    };
-    onDragLeave(element);
-    element.ondrop = (event) => {
-      event.preventDefault();
-      const source = dragging;
-      const sourcePlugin = source === undefined ? undefined : tabs.get(source)?.plugin;
-      if (sourcePlugin === undefined || sourcePlugin === tab.plugin) return;
-      const from = pluginOrder.indexOf(sourcePlugin);
-      let target = pluginOrder.indexOf(tab.plugin);
-      if (from < 0 || target < 0) return;
-      pluginOrder.splice(from, 1);
-      if (from < target) target -= 1;
-      pluginOrder.splice(target + (element.dataset.drop === 'after' ? 1 : 0), 0, sourcePlugin);
-      syncOrder();
-      save();
-    };
-    tabs.set(key, tab);
-    recordOf(plugin, workspaceId, options.id);
-    syncOrder();
+    const variant: Variant = { workspaceId, mount: options.mount, onClose: options.onClose, scopeRoot, panel, attemptToken: token };
+    tab.variants.set(workspaceId, variant);
     content.append(scopeRoot);
     attempted.delete(key);
     opening.delete(key);
-    if (automatic) {
-      const picked = selected.get(workspaceId);
-      const hasPicked = picked !== undefined && tabs.has(picked);
-      if (focus || focusWhenOpen.has(key)) {
-        focusWhenOpen.delete(key);
-        if (workspaceId === active) select(key);
-        else selected.set(workspaceId, key);
-      } else if (workspaceId === active && !hasPicked) {
-        select(key, true);
-      } else if (!hasPicked) {
-        selected.set(workspaceId, key);
-      }
-      drawTabs();
+    if (!automatic) {
+      select(plugin);
     } else {
-      select(key);
+      const wanted = focus || focusWhenOpen.has(key);
+      focusWhenOpen.delete(key);
+      if (workspaceId !== active) drawTabs();
+      else if (wanted) select(plugin);
+      // First tab, or the selected tab's content for this workspace just arrived: restore through select so the mount
+      // cannot steal focus while the user is typing elsewhere, and the panel is mounted rather than merely shown.
+      else if (current === '' || current === plugin) select(plugin, true);
+      else drawTabs();
     }
-    save();
+    if (updateRecord(plugin, options.id)) save();
   };
 
   const openMissing = (source: TabPlugin, workspaceId: string, request: OpenRequest = {}) => {
     const focus = request.focus === true;
     const rememberFocus = request.rememberFocus !== false;
-    const key = keyOf(source.id, workspaceId);
+    const key = scopeKey(source.id, workspaceId);
+    const exists = () => variantOf(source.id, workspaceId) !== undefined;
     if (focus && rememberFocus) focusWhenOpen.add(key);
-    if (tabs.has(key)) {
+    if (exists()) {
       if (focus) {
         focusWhenOpen.delete(key);
-        select(key);
+        select(source.id);
       }
       return;
     }
@@ -344,7 +351,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
       if (opening.get(key) !== token) return;
       opening.delete(key);
       const again = replay.delete(key);
-      if (!tabs.has(key) && focusWhenOpen.has(key)) {
+      if (!exists() && focusWhenOpen.has(key)) {
         focusWhenOpen.delete(key);
         if (again) {
           attempted.delete(key);
@@ -354,11 +361,11 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
       }
       if (failed) {
         if (attempted.get(key) === token) attempted.delete(key);
-        if (again && !tabs.has(key) && active === workspaceId && confirmed === active) openMissing(source, workspaceId);
+        if (again && !exists() && active === workspaceId && confirmed === active) openMissing(source, workspaceId);
         return;
       }
       if (again && attempted.get(key) === token) attempted.delete(key);
-      if (!tabs.has(key) && !attempted.has(key) && active === workspaceId && confirmed === active) openMissing(source, workspaceId);
+      if (!exists() && !attempted.has(key) && active === workspaceId && confirmed === active) openMissing(source, workspaceId);
     };
     void source.open(register).then(() => finish(false), () => finish(true));
   };
@@ -387,7 +394,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     // A fresh report can make a plugin that declined earlier able to open now.
     for (const source of plugins.values()) {
       source.seen.add(id);
-      attempted.delete(keyOf(source.id, id));
+      attempted.delete(scopeKey(source.id, id));
     }
     if (id !== active || confirmed !== id) return;
     clearTimeout(fallbackTimers.get(id));
@@ -415,9 +422,6 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
       fallbackTimers.clear();
     }
     collapsed = false;
-    const wanted = selectedKey();
-    const wantedTab = tabs.get(wanted);
-    current = wantedTab && inFront(wantedTab) ? wanted : '';
     showSelected();
     if (same && active !== undefined && confirmed === active) scheduleEnsure(active);
   };
@@ -425,7 +429,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     epochs.set(id, epochOf(id) + 1);
     for (const source of plugins.values()) {
       source.seen.delete(id);
-      const key = keyOf(source.id, id);
+      const key = scopeKey(source.id, id);
       attempted.delete(key);
       opening.delete(key);
       replay.delete(key);
@@ -436,32 +440,24 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
       clearTimeout(timer);
       fallbackTimers.delete(id);
     }
-    selected.delete(id);
   };
-  // A tab whose workspace a provider stopped serving goes with it.
+  // Content whose workspace a provider stopped serving goes with it.
   const closeGoneTabs = (ids: string[]) => {
     const present = new Set(ids);
     let changed = false;
     const gone = new Set<string>();
     for (const id of knownWorkspaces) if (!present.has(id)) gone.add(id);
-    for (const [key, record] of [...records]) {
-      const workspaceId = record.workspaceId;
-      if (workspaceId === undefined || present.has(workspaceId)) continue;
-      const tab = tabs.get(key);
-      if (tab) {
-        removeTab(tab);
-        gone.add(workspaceId);
-        changed = true;
-      } else if (!knownWorkspaces.has(workspaceId) || !records.delete(key)) continue;
-      else {
-        gone.add(workspaceId);
+    for (const tab of [...tabs.values()]) {
+      for (const variant of [...tab.variants.values()]) {
+        if (present.has(variant.workspaceId)) continue;
+        gone.add(variant.workspaceId);
+        removeVariant(tab, variant);
         changed = true;
       }
     }
     for (const id of gone) forgetWorkspace(id);
     knownWorkspaces = present;
     workspacesKnown = true;
-    if (current !== '' && !tabs.has(current)) current = '';
     if (changed) save();
   };
 
@@ -476,18 +472,21 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     open(plugin: string, options: TabOptions) {
       add(plugin, options);
     },
-    /** Brings this plugin's tab in the workspace in front to the front, opening its default state when needed. */
+    /** Brings this plugin's tab to the front, opening its default state in the workspace in front when needed. */
     reveal(plugin: string) {
       const source = plugins.get(plugin);
       if (active === undefined) return source !== undefined;
-      const key = keyOf(plugin, active);
-      const tab = tabs.get(key);
-      if (tab) {
-        select(key);
+      if (variantOf(plugin, active)) {
+        select(plugin);
         return true;
       }
       if (source) {
+        if (tabs.has(plugin)) select(plugin);
         openMissing(source, active, { focus: true });
+        return true;
+      }
+      if (tabs.has(plugin)) {
+        select(plugin);
         return true;
       }
       return false;
@@ -497,7 +496,9 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
       for (const timer of fallbackTimers.values()) clearTimeout(timer);
       fallbackTimers.clear();
       document.removeEventListener('scroll', onScroll, true);
-      for (const tab of tabs.values()) if (tab.content) disposeContent(tab.content);
+      for (const tab of tabs.values()) {
+        for (const variant of tab.variants.values()) if (variant.content) disposeContent(variant.content);
+      }
       tabs.clear();
       plugins.clear();
       attempted.clear();
