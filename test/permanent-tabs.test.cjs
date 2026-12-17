@@ -305,7 +305,7 @@ export async function open({ host }) {
 }, async ({ page, errors }) => {
   await inFront(page, 'w1');
   await page.waitForFunction(() => typeof window.release === 'function');
-  await page.evaluate(() => window.wangcai.call('publish', 'core:show-view', { plugin: 'slow' }));
+  await page.evaluate(() => window.wangcai.call('publish', 'core:show-view', { plugin: 'slow' }, 'window'));
   await page.evaluate(() => window.release());
   await untilTabs(page, ['慢'], 'the pending reveal retries the declined open once');
   await until(() => page.locator('.sidebar-panel[data-plugin=slow]').isVisible());
@@ -335,7 +335,7 @@ export async function open({ host }) {
 }, async ({ page, errors }) => {
   await inFront(page, 'w1');
   await page.waitForFunction(() => typeof window.release === 'function');
-  await page.evaluate(() => window.wangcai.call('publish', 'core:show-view', { plugin: 'slow' }));
+  await page.evaluate(() => window.wangcai.call('publish', 'core:show-view', { plugin: 'slow' }, 'window'));
   await page.evaluate(() => window.release());
   await untilTabs(page, ['慢'], 'the pending reveal retries the failed bound open once');
   await page.locator('.notification.error', { hasText: 'boom' }).waitFor();
@@ -599,7 +599,7 @@ export function open() {
 }, async ({ page, errors }) => {
   await inFront(page, 'w1');
   await page.waitForFunction(() => window.calls?.length === 1);
-  await page.evaluate(() => window.wangcai.call('publish', 'core:show-view', { plugin: 'slow' }));
+  await page.evaluate(() => window.wangcai.call('publish', 'core:show-view', { plugin: 'slow' }, 'window'));
   await page.waitForFunction(() => window.calls?.length === 2);
   await page.waitForTimeout(300);
   assert.deepEqual(await page.evaluate(() => window.calls), [1, 2]);

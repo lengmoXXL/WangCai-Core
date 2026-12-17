@@ -11,6 +11,7 @@ import { disposeSafely, mountPlugin } from './plugins';
 import { prompts } from './prompt';
 import { sidebarTabs } from './tabs';
 import { workspaceSidebar } from './workspace-sidebar';
+import { windowTopic } from '../main/topics';
 import type { KeymapPayload } from '../main/keymap';
 import type { FontConfig } from '../main/wangcai.api';
 import './style.css';
@@ -96,8 +97,8 @@ async function start() {
       return;
     }
   };
-  disposers.push(window.wangcai.subscribe('core:focus-left', () => moveKeys(-1)));
-  disposers.push(window.wangcai.subscribe('core:focus-right', () => moveKeys(1)));
+  disposers.push(window.wangcai.subscribe(windowTopic('core:focus-left'), () => moveKeys(-1)));
+  disposers.push(window.wangcai.subscribe(windowTopic('core:focus-right'), () => moveKeys(1)));
 
   for (const plugin of plugins) {
     const view = await mountPlugin(main, plugin, profile, (options) => tabStrip.open(plugin.id, options));
@@ -108,7 +109,7 @@ async function start() {
     if (!open) continue;
     tabStrip.register(plugin.id, view.title, open);
   }
-  disposers.push(window.wangcai.subscribe('core:show-view', (value) => {
+  disposers.push(window.wangcai.subscribe(windowTopic('core:show-view'), (value) => {
     const plugin = (value as { plugin?: unknown } | undefined)?.plugin;
     if (typeof plugin !== 'string') return;
     if (tabStrip.reveal(plugin)) return;

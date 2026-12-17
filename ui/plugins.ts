@@ -1,6 +1,7 @@
 import type { Profile } from '@lengmoxxl/sdk';
 import type { Dispose, Logger, UiContext } from '@lengmoxxl/sdk/channel';
 import { previewMessage, previewUrl, type PluginInfo } from '@lengmoxxl/sdk/bridge';
+import { uiTopic, windowTopic } from '../main/topics';
 import { call } from './bridge';
 
 type OpenView = (register?: UiContext['host']['tabs']) => Promise<void>;
@@ -63,9 +64,13 @@ export async function mountPlugin(main: HTMLElement, plugin: PluginInfo, profile
       publish: (event, data) => call('publish', event, data),
       subscribe,
     },
+    window: {
+      publish: (event, data) => call('publish', event, data, 'window'),
+      subscribe: (topic, callback) => subscribe(windowTopic(topic), callback as (data: unknown) => void),
+    },
     ui: {
       request: (method, params) => call('request', id, method, params),
-      subscribe: (topic, callback) => subscribe(`${id}:${topic}`, callback),
+      subscribe: (topic, callback) => subscribe(uiTopic(id, topic), callback),
     },
     log: { ...logger(), file: logger },
     notify,

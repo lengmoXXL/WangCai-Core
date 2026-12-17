@@ -9,7 +9,7 @@
 顶层的 `leader` 改它。其余写法：空白只作分隔，空格键写 `<Space>`，字符的大写即 Shift，修饰符是 `<C-…>`、
 `<A-…>`（同 `<M-…>`）、`<D-…>`（Command）与 `<S-…>`，例如 `<leader>ff`、`<C-S-p>`、`g g`。
 
-一个绑定能做三件事：发事件（`{ event, data }`：订阅它的插件、窗口里订阅它的视图都会收到）、调 `commands` 里的函数
+一个绑定能做三件事：发事件（`{ event, data }`：当前窗口里订阅它的插件与视图都会收到）、调 `commands` 里的函数
 （`{ command, args }`，`commands` 是 `init.ts` 顶层的一张表，名字对应函数），或跑脚本（`{ run }`）。
 
 右侧边栏为每个注册的标签页插件常驻一个标签页，所有工作区共享同一组标签页：切换工作区不重排、不重建标签页，也不改变选中的标签页，只刷新当前标签页在该工作区里的内容。标签页不能新建或关闭，没有工作区时不显示标签页。
@@ -19,7 +19,7 @@
 `init.ts` 的绑定和插件的 `keys` 都把 `event` 写成这几个名字之一即可。
 
 `{ command }` 与 `{ run }` 这两种拿到 `{ args, profile, publish, request, send, open, notify, machine, exec, input, pick }`：`args` 是绑定里写的参数，
-`profile` 是主题配置，`publish` 发事件，`request` 调插件的界面方法（插件用 `ui.handle` 注册的那些），`send` 只往窗口发一条带名字的消息
+`profile` 是主题配置，`publish` 在当前窗口发事件，`request` 调插件的界面方法（插件用 `ui.handle` 注册的那些），`send` 只往窗口发一条带名字的消息
 （窗口里订阅这个名字的视图会收到），`open` 打开链接，`notify(message)` 在窗口右下角显示一条消息（多行照排，5 秒后自己消失，点一下立刻关，不抢焦点）。
 
 剩下四个用来在机器上跑命令，参数现问现取：
@@ -77,7 +77,7 @@ import type { Config } from 'wangcai.api';
 export default {
   timeout: 800,           // 前缀等下一个键的时间，毫秒
   keys: {
-    '<leader>p': { event: 'plugin-page', desc: '打开插件页', global: true },
+    '<leader>p': { desc: '打开插件页', run: ({ send }) => send('plugin-page'), global: true },
     '<leader>log': { desc: '记一行', run: ({ send }) => send('my:log', Date.now()) }, // 默认 local
     '<leader>wn': { command: 'workspace.new', args: 'local', desc: '本机新开一个工作区', global: true },
     '<leader>df': { command: 'disk', desc: '看当前机器的磁盘', global: true },

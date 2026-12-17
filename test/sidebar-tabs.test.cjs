@@ -31,7 +31,7 @@ export function open({ host }) {
     tabs: [view],
   }, async ({ page, errors }) => {
     await page.locator('.notification.error', { hasText: 'cannot open' }).waitFor();
-    await page.evaluate(() => window.wangcai.call('publish', 'core:show-view', { plugin: 'reader' }));
+    await page.evaluate(() => window.wangcai.call('publish', 'core:show-view', { plugin: 'reader' }, 'window'));
     await untilTabs(page, ['2'], 'the next open creates the tab');
     await page.evaluate(() => window.wangcai.call('publish', 'update', 'still here'));
     const line = page.locator('.sidebar-panel:visible .line');

@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const { until, withHome } = require('@lengmoxxl/wangcai-testkit');
 const { plugin } = require('./plugin.cjs');
 
-const provider = plugin('workspace', {
+const provider = plugin('provider', {
   'main.cjs': `exports.activate = ({ global, ui }) => {
   let rows = [];
   let n = 0;
@@ -86,7 +86,7 @@ test('a workspace moves into a detached window, greys in the main window and ret
       assert.match(detached.url(), /\?detached=w1$/);
       assert.equal(await activeOf(page), 'w2');
       assert.equal(await page.locator('.workspace[data-detached]').getAttribute('data-workspace'), 'w1');
-      assert.equal(await page.evaluate(() => window.wangcai.call('request', 'workspace', 'active')), 'w2', 'the main window keeps the provider selection');
+      assert.equal(await page.evaluate(() => window.wangcai.call('request', 'provider', 'active')), 'w2', 'the main window keeps the provider selection');
 
       assert.ok(await desktop.evaluate(({ BrowserWindow }) => {
         const windows = BrowserWindow.getAllWindows();
@@ -124,6 +124,124 @@ test('a workspace moves into a detached window, greys in the main window and ret
       const secondDetachedClosed = secondDetached.waitForEvent('close');
       await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((win) => !win.webContents.getURL().includes('?detached='))?.close());
       await Promise.race([secondDetachedClosed, new Promise((_, reject) => setTimeout(() => reject(new Error('the detached window did not close with the main window')), 15000))]);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close().catch(() => {});
+    }
+  }));
+
+const channelView = plugin('channel-view', {
+  'main.cjs': `exports.activate = ({ global, window, ui }) => {
+  window.subscribe('relay', (data) => window.publish('relayed', data));
+  ui.handle('click', () => window.publish('onclick', 'from-main'));
+  ui.handle('shared', () => global.publish('workspace-status', { id: 'w1', status: 'working' }));
+};`,
+  'ui.js': `export const title = '频道';
+export function mount(_container, { global, window: bus, ui }) {
+  window.received = [];
+  window.publishWindow = (topic, data) => bus.publish(topic, data);
+  window.publishGlobal = (topic, data) => global.publish(topic, data);
+  window.callPlugin = (method) => ui.request(method);
+  bus.subscribe('onclick', (data) => window.received.push(data));
+  bus.subscribe('editor:preview', (data) => window.received.push(data));
+  bus.subscribe('relayed', (data) => window.received.push('relayed:' + data));
+  global.subscribe('onclick', (data) => window.received.push('global-onclick:' + data));
+  global.subscribe('global:ping', (data) => window.received.push('global:' + data));
+  global.subscribe('workspace-status', (data) => window.received.push('shared:' + data.id + ':' + data.status));
+}`,
+});
+
+const uiTopicProbe = plugin('workspace', {
+  'main.cjs': `exports.activate = ({ ui }) => {
+  ui.handle('publish', () => ui.publish('active', { marker: 'ui' }));
+};`,
+  'ui.js': `export const title = '界面频道';
+export function mount(_container, { global, ui }) {
+  window.received = [];
+  window.callPlugin = (method) => ui.request(method);
+  ui.subscribe('active', (value) => window.received.push('ui:' + value.marker));
+  global.subscribe('workspace:active', (value) => window.received.push('global:' + value.workspaceId));
+}`,
+});
+
+test('a plugin ui topic stays separate from global workspace events', { timeout: 120000 }, () =>
+  withHome('wangcai-ui-channel', { workspaces: [], tabs: [uiTopicProbe] }, async ({ open }) => {
+    const { page, close } = await open();
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+    try {
+      await until(async () => await page.evaluate(() => typeof window.callPlugin === 'function'));
+      await page.evaluate(() => window.callPlugin('publish'));
+      await until(async () => (await page.evaluate(() => window.received)).includes('ui:ui'));
+      assert.deepEqual(await page.evaluate(() => window.received), ['ui:ui']);
+      await page.evaluate(() => window.wangcai.call('publish', 'workspace:active', {
+        machine: { id: 'local', name: '本机' }, sessionId: 's', workspaceId: 'w1', name: 'ws1',
+      }));
+      await until(async () => (await page.evaluate(() => window.received)).includes('global:w1'));
+      assert.deepEqual(await page.evaluate(() => window.received), ['ui:ui', 'global:w1']);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close().catch(() => {});
+    }
+  }));
+
+test('cross-plugin events from a window stay on that window channel', { timeout: 180000 }, () =>
+  withHome('wangcai-window-channel', { workspaces: [provider], tabs: [channelView] }, async ({ open }) => {
+    const { desktop, page, close } = await open();
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+    try {
+      await page.locator('.workspaces').waitFor();
+      const box = await page.locator('.workspaces').boundingBox();
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height - 4, { button: 'right' });
+      await page.locator('#workspace-row-menu').getByRole('menuitem', { name: '新建 本机', exact: true }).click();
+      await rowsOf(page).last().waitFor();
+      await until(async () => (await activeOf(page)) === 'w1');
+      const detachedOpened = desktop.waitForEvent('window');
+      await openMenu(page, rowsOf(page).filter({ hasText: 'ws1' }));
+      const detached = await detachedOpened;
+      detached.on('pageerror', (error) => errors.push(error.message));
+      detached.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+      await detached.locator('.desktop-titlebar .titlebar-workspace').waitFor();
+      await until(async () => (await page.evaluate(() => typeof window.publishWindow === 'function'))
+        && (await detached.evaluate(() => typeof window.publishWindow === 'function')));
+      await page.evaluate(() => { window.received = []; });
+      await detached.evaluate(() => { window.received = []; });
+      const received = (target) => target.evaluate(() => window.received);
+
+      await detached.evaluate(() => window.publishWindow('onclick', 'ui-detached'));
+      await until(async () => (await received(detached)).includes('ui-detached'));
+      assert.deepEqual(await received(page), [], 'an event from the detached window does not reach the main window');
+
+      await page.evaluate(() => window.publishWindow('onclick', 'ui-main'));
+      await until(async () => (await received(page)).includes('ui-main'));
+      assert.deepEqual(await received(detached), ['ui-detached'], 'an event from the main window does not reach the detached window');
+
+      await detached.evaluate(() => window.callPlugin('click'));
+      await until(async () => (await received(detached)).includes('from-main'));
+      assert.ok(!(await received(page)).includes('from-main'), 'a plugin main event follows the window that made the request');
+
+      await detached.evaluate(() => window.publishWindow('editor:preview', { file: 'x' }));
+      await until(async () => (await received(detached)).some((value) => value?.file === 'x'));
+      assert.ok(!(await received(page)).some((value) => value?.file === 'x'), 'another window event stays in the detached window');
+
+      await detached.evaluate(() => window.publishWindow('relay', 'back'));
+      await until(async () => (await received(detached)).includes('relayed:back'));
+      assert.ok(!(await received(page)).includes('relayed:back'), 'a plugin main reply follows the window that published the event');
+
+      await detached.evaluate(() => window.publishGlobal('global:ping', 'from-ui'));
+      await until(async () => (await received(page)).includes('global:from-ui') && (await received(detached)).includes('global:from-ui'));
+
+      await detached.evaluate(() => window.publishGlobal('onclick', 'global-only'));
+      await until(async () => (await received(detached)).includes('global-onclick:global-only') && (await received(page)).includes('global-onclick:global-only'));
+      assert.ok(!(await received(detached)).includes('global-only') && !(await received(page)).includes('global-only'), 'a global event does not reach window subscribers');
+      assert.ok(!(await received(detached)).some((value) => typeof value === 'string' && value.startsWith('global-onclick:') && value !== 'global-onclick:global-only'), 'a window event does not reach global subscribers');
+
+      await detached.evaluate(() => window.callPlugin('shared'));
+      await until(async () => (await received(page)).includes('shared:w1:working'));
+      assert.ok((await received(detached)).includes('shared:w1:working'), 'shared workspace state still reaches every window');
       assert.deepEqual(errors, []);
     } finally {
       await close().catch(() => {});

@@ -13,7 +13,7 @@ const uiFile = 'ui.js';
 // A view that says what a keymap binding published: the probe draws nothing else, so its text shows what the binding
 // did.
 const probeUi = `export function mount(container, context) {
-  context.global.subscribe('${probeEvent}', (data) => { container.textContent = String(data); });
+  context.window.subscribe('${probeEvent}', (data) => { container.textContent = String(data); });
 }
 `;
 const probe = plugin('keys', { [uiFile]: probeUi });

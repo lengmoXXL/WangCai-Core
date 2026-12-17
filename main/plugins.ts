@@ -7,6 +7,7 @@ import type { Dispose, MainContext } from '@lengmoxxl/sdk/channel';
 import { pluginsUrl, type PluginEntry, type PluginInfo } from '@lengmoxxl/sdk/bridge';
 import type { Keymap } from './keymap';
 import type { logsOf } from './log';
+import { uiTopic } from './topics';
 import type { FontConfig } from './wangcai.api';
 
 // The file a plugin's pages load their stylesheet from, which the handler that serves it scopes to those pages.
@@ -44,13 +45,17 @@ interface Channel {
   directory: string;
   methods: Map<string, (params: any) => unknown>;
   subscriptions: Map<string, Set<(data: any) => void | Promise<void>>>;
+  windowSubscriptions: Map<string, Set<(data: any) => void | Promise<void>>>;
   dispose?: Dispose;
 }
+
+type BroadcastChannel = 'global' | 'window' | 'ui';
+type PublishChannel = 'global' | 'window';
 
 export async function loadPlugins(options: {
   storageDirectory: string; connect: MainContext['connect']; logs: ReturnType<typeof logsOf>;
   profile: Profile; font?: FontConfig;
-  plugins: PluginEntry[]; broadcast: (event: string, data: unknown, source?: string) => void;
+  plugins: PluginEntry[]; broadcast: (event: string, data: unknown, source?: string, channel?: BroadcastChannel) => void;
   keymap: Pick<Keymap, 'add' | 'clear'>;
   workspace: ActiveWorkspace;
 }) {
@@ -80,10 +85,10 @@ export async function loadPlugins(options: {
     return handler(params);
   }
 
-  async function publish(event: string, data: unknown, source?: string) {
-    if (event === 'workspace:active') selectWorkspace(data as WorkspaceActive | null, source);
-    broadcast(event, data, source);
-    await Promise.all([...channels.values()].flatMap(({ subscriptions }) => [...subscriptions.get(event) ?? []].map(async (callback) => {
+  async function publish(event: string, data: unknown, source?: string, channel: PublishChannel = 'global') {
+    if (channel === 'global' && event === 'workspace:active') selectWorkspace(data as WorkspaceActive | null, source);
+    broadcast(event, data, source, channel);
+    await Promise.all([...channels.values()].flatMap((state) => [...(channel === 'window' ? state.windowSubscriptions : state.subscriptions).get(event) ?? []].map(async (callback) => {
       try { await callback(data); } catch (error) { console.error(`Plugin event ${event}:`, error); }
     })));
   }
@@ -93,8 +98,8 @@ export async function loadPlugins(options: {
     const { id, directory } = entry;
     const info: PluginInfo = { id, config: {} };
     infos.push(info);
-    const channel: Channel = { directory, methods: new Map(), subscriptions: new Map() };
-    const { methods, subscriptions } = channel;
+    const channel: Channel = { directory, methods: new Map(), subscriptions: new Map(), windowSubscriptions: new Map() };
+    const { methods, subscriptions, windowSubscriptions } = channel;
     channels.set(id, channel);
     try {
       const filename = join(directory, 'main.cjs');
@@ -115,7 +120,7 @@ export async function loadPlugins(options: {
         connect,
         request: requestPlugin as MainContext['request'],
         global: {
-          publish: async (topic, data) => { if (channels.has(id)) await publish(topic, data, id); },
+          publish: async (topic, data) => { if (channels.has(id)) await publish(topic, data, id, 'global'); },
           subscribe(topic, callback) {
             let callbacks = subscriptions.get(topic);
             if (!callbacks) subscriptions.set(topic, callbacks = new Set());
@@ -123,8 +128,17 @@ export async function loadPlugins(options: {
             return () => { callbacks.delete(callback); };
           },
         },
+        window: {
+          publish: async (topic, data) => { if (channels.has(id)) await publish(topic, data, id, 'window'); },
+          subscribe(topic, callback) {
+            let callbacks = windowSubscriptions.get(topic);
+            if (!callbacks) windowSubscriptions.set(topic, callbacks = new Set());
+            callbacks.add(callback);
+            return () => { callbacks.delete(callback); };
+          },
+        },
         ui: {
-          publish: (topic, data) => { if (channels.has(id)) broadcast(`${id}:${topic}`, data); },
+          publish: (topic, data) => { if (channels.has(id)) broadcast(uiTopic(id, topic), data, undefined, 'ui'); },
           handle(topic, handler) {
             if (topic.includes(':')) throw new Error(`Plugin method names cannot contain ":": ${topic}`);
             if (methods.has(topic)) throw new Error(`Duplicate plugin method: ${topic}`);

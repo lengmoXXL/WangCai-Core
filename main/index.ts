@@ -12,6 +12,7 @@ import { registerProtocols } from './protocols';
 import { syncSources } from './resources';
 import { stateOf } from './state';
 import { themesOf } from './theme';
+import { windowTopic } from './topics';
 
 export async function prepare(paths: { config: string; storage: string }, networkOf: (value: unknown) => Network) {
   const { config, plugins } = await loadConfig(paths, networkOf);
@@ -102,9 +103,18 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     activeSent.delete(windowId);
     broadcastDetached();
   };
-  const broadcast = (topic: string, data: unknown, source?: string) => {
+  const broadcast = (topic: string, data: unknown, source?: string, channel: 'global' | 'window' | 'ui' = 'global') => {
     const scope = windowScope.getStore();
     const caller = scope?.window;
+    if (channel === 'window') {
+      if (!caller) throw new Error(`Window event has no current window: ${topic}`);
+      host.send(windowTopic(topic), data, caller);
+      return;
+    }
+    if (channel === 'ui') {
+      host.send(topic, data);
+      return;
+    }
     if (topic === 'workspace:active') {
       const active = data && typeof data === 'object' && typeof (data as WorkspaceActive).workspaceId === 'string'
         ? data as WorkspaceActive
@@ -148,10 +158,6 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
         }
       }
     }
-    if (caller && (topic === 'core:show-view' || topic === 'core:focus-left' || topic === 'core:focus-right')) {
-      host.send(topic, data, caller);
-      return;
-    }
     host.send(topic, data);
   };
   let loading: ReturnType<typeof loadPlugins> | undefined;
@@ -169,17 +175,21 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     return unloading;
   };
   registerProtocols(host, async (id) => (await loaded()).directory(id), font);
-  const publish = async (event: string, data?: unknown) => (await loaded()).publish(event, data);
+  const publishEvent = async (event: string, data: unknown, channel: 'global' | 'window') => (await loaded()).publish(event, data, undefined, channel);
   const request = async (id: string, method: string, params?: unknown) => (await loaded()).request(id, method, params);
   const restoreMain = async (providerId: string, selected: string) => {
     const mainActive = windowWorkspace.get('main');
     if (!mainActive || mainActive === selected || windowProvider.get('main') !== providerId) return;
     await windowScope.run(undefined, () => request(providerId, 'workspace-select', { id: mainActive })).catch(() => {});
   };
-  const publishFrom = async (window: string, event: string, data?: unknown) => {
+  const publishFrom = async (window: string, event: string, data?: unknown, channel: 'global' | 'window' = 'global') => {
+    if (channel === 'window') {
+      await publishEvent(event, data, 'window');
+      return;
+    }
     const before = activeSent.get(window) ?? 0;
-    if (event === 'workspace:query') await windowScope.run({ window, query: true }, () => publish(event, data));
-    else await publish(event, data);
+    if (event === 'workspace:query') await windowScope.run({ window, query: true }, () => publishEvent(event, data, 'global'));
+    else await publishEvent(event, data, 'global');
     if (event !== 'workspace:query' || (activeSent.get(window) ?? 0) !== before) return;
     const wanted = windowWorkspace.get(window);
     if (wanted) replayActive(window, wanted);
@@ -255,7 +265,8 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     }
   };
   const keymap = keymapOf(host.config.keymap, {
-    profile, publish,
+    profile,
+    publish: (event, data) => publishEvent(event, data, 'window'),
     request: (id, method, params) => {
       const window = windowScope.getStore()?.window;
       return window ? requestFrom(window, id, method, params) : request(id, method, params);
@@ -269,7 +280,7 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     input: (options) => ask('input', options), pick: (options) => ask('pick', options),
   }, defaultKeys);
   const methods: Record<string, (window: string, ...args: any[]) => unknown> = {
-    publish: (window, event: string, data?: unknown) => publishFrom(window, event, data),
+    publish: (window, event: string, data?: unknown, channel?: unknown) => publishFrom(window, event, data, channel === 'window' ? 'window' : 'global'),
     plugins: async () => (await loaded()).plugins,
     request: (window, id: string, method: string, params?: unknown) => requestFrom(window, id, method, params),
     log: (_window, ...args: Parameters<typeof logs.write>) => logs.write(...args),

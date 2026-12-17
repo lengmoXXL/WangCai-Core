@@ -8,7 +8,7 @@ const { mockWorkspace, mockWorkspaceRow, plugin, press, watch } = require('./cor
 // The event a command says its result on, which is what the probe draws.
 const probeEvent = 'commands-probe';
 const probe = plugin('probe', { 'ui.js': `export function mount(container, context) {
-  context.global.subscribe('${probeEvent}', (data) => { container.textContent = String(data); });
+  context.window.subscribe('${probeEvent}', (data) => { container.textContent = String(data); });
 }
 ` });
 

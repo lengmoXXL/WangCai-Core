@@ -12,7 +12,7 @@ const { plugin, press, watch } = require('./core-ui.cjs');
 
 const probeEvent = 'prefix-probe';
 const probeUi = `export function mount(container, context) {
-  context.global.subscribe('${probeEvent}', (data) => { container.textContent = String(data); });
+  context.window.subscribe('${probeEvent}', (data) => { container.textContent = String(data); });
 }
 `;
 const probe = plugin('prefix-probe', { 'ui.js': probeUi });
