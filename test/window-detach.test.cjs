@@ -151,6 +151,14 @@ export function mount(_container, { global, window: bus, ui }) {
 }`,
 });
 
+const collapseTab = plugin('collapse-tab', {
+  'ui.js': `export const title = '视图';
+export function mount() {}
+export function open(context) {
+  context.host.tabs({ id: 'collapse-tab', title: '视图', mount: () => ({ dispose() {} }) });
+}`,
+});
+
 const uiTopicProbe = plugin('workspace', {
   'main.cjs': `exports.activate = ({ ui }) => {
   ui.handle('publish', () => ui.publish('active', { marker: 'ui' }));
@@ -180,6 +188,49 @@ test('a plugin ui topic stays separate from global workspace events', { timeout:
       }));
       await until(async () => (await page.evaluate(() => window.received)).includes('global:w1'));
       assert.deepEqual(await page.evaluate(() => window.received), ['ui:ui', 'global:w1']);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close().catch(() => {});
+    }
+  }));
+
+test('a detached window collapses its main pane into the tab sidebar', { timeout: 180000 }, () =>
+  withHome('wangcai-detached-collapse', { workspaces: [provider], tabs: [collapseTab] }, async ({ open }) => {
+    const { desktop, page, close } = await open();
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+    try {
+      await page.locator('.workspaces').waitFor();
+      const box = await page.locator('.workspaces').boundingBox();
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height - 4, { button: 'right' });
+      await page.locator('#workspace-row-menu').getByRole('menuitem', { name: '新建 本机', exact: true }).click();
+      await rowsOf(page).last().waitFor();
+      await until(async () => (await activeOf(page)) === 'w1');
+      const detachedOpened = desktop.waitForEvent('window');
+      await openMenu(page, rowsOf(page).filter({ hasText: 'ws1' }));
+      const detached = await detachedOpened;
+      detached.on('pageerror', (error) => errors.push(error.message));
+      detached.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+      await detached.locator('.desktop-titlebar .titlebar-workspace').waitFor();
+      const mainToggle = detached.getByRole('button', { name: '切换 terminal-agent' });
+      await until(async () => !(await mainToggle.isDisabled()));
+      await mainToggle.click();
+      await detached.locator('.desktop-main').waitFor({ state: 'hidden' });
+      assert.equal(await detached.locator('.sidebar-left').isVisible(), false);
+      const rootBox = await detached.locator('#root').boundingBox();
+      const sidebarBox = await detached.locator('.sidebar-right').boundingBox();
+      assert.ok(sidebarBox.x + sidebarBox.width <= rootBox.x + rootBox.width + 1, 'the tab sidebar fills the detached window');
+      assert.ok(sidebarBox.width > rootBox.width * .8, `the tab sidebar took the window width: ${sidebarBox.width} of ${rootBox.width}`);
+      await mainToggle.click();
+      await detached.locator('.desktop-main').waitFor({ state: 'visible' });
+      assert.equal(await mainToggle.getAttribute('aria-expanded'), 'true');
+      await mainToggle.click();
+      await detached.locator('.desktop-main').waitFor({ state: 'hidden' });
+      await detached.getByRole('button', { name: '切换右侧栏' }).click();
+      await detached.locator('.desktop-main').waitFor({ state: 'visible' });
+      assert.equal(await detached.locator('.sidebar-right').isVisible(), false);
+      assert.equal(await mainToggle.isDisabled(), true);
       assert.deepEqual(errors, []);
     } finally {
       await close().catch(() => {});

@@ -84,28 +84,35 @@ async function start() {
   workspaceColumn.element.hidden = pinned !== undefined;
   root.append(workspaceColumn.element, main, tabStrip.element);
   sidebarDividers(root, workspaceColumn.element, tabStrip.element, disposers);
-  const mainToggle = pinned === undefined ? document.createElement('button') : undefined;
+  const mainToggle = document.createElement('button');
+  mainToggle.className = 'sidebar-toggle main-toggle';
+  mainToggle.textContent = '◨';
+  mainToggle.setAttribute('aria-label', '切换 terminal-agent');
+  mainToggle.setAttribute('aria-expanded', 'true');
   const setMainCollapsed = (collapsed: boolean, focusPage = true) => {
     mainCollapsed = collapsed;
     root.classList.toggle('main-collapsed', collapsed);
     main.hidden = collapsed;
-    mainToggle?.setAttribute('aria-expanded', String(!collapsed));
+    mainToggle.setAttribute('aria-expanded', String(!collapsed));
     if (collapsed) {
       if (tabStrip.takesKeys()) tabStrip.takeKeys();
-      else workspaceColumn.takeKeys();
+      else if (pinned === undefined) workspaceColumn.takeKeys();
+      else mainToggle.focus();
     } else if (focusPage) {
       const page = workspaceColumn.pageInFront();
       if (page) handKeysTo(page);
     }
   };
-  if (mainToggle) {
-    mainToggle.className = 'sidebar-toggle main-toggle';
-    mainToggle.textContent = '◨';
-    mainToggle.setAttribute('aria-label', '切换 terminal-agent');
-    mainToggle.setAttribute('aria-expanded', 'true');
-    mainToggle.onclick = () => setMainCollapsed(!mainCollapsed);
-    root.insertBefore(mainToggle, root.querySelector('.sidebar-toggle'));
-  }
+  mainToggle.onclick = () => setMainCollapsed(!mainCollapsed);
+  root.insertBefore(mainToggle, root.querySelector('.sidebar-toggle'));
+  const syncMainToggle = () => { mainToggle.disabled = pinned !== undefined && tabStrip.element.hidden; };
+  const tabObserver = new MutationObserver(() => {
+    syncMainToggle();
+    if (pinned !== undefined && mainCollapsed && tabStrip.element.hidden) setMainCollapsed(false);
+  });
+  tabObserver.observe(tabStrip.element, { attributes: true, attributeFilter: ['hidden'] });
+  disposers.push(() => tabObserver.disconnect());
+  syncMainToggle();
   // The order here matches the window. Skip panes that have no page to focus.
   const panes = [
     ...(pinned === undefined ? [{ element: workspaceColumn.element, takes: () => true, take: workspaceColumn.takeKeys }] : []),

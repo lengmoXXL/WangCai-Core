@@ -124,8 +124,7 @@ body { background: var(--wc-background); color: var(--wc-foreground); font-famil
 .sidebar-divider:hover::before, .sidebar-divider:focus-visible::before { background: var(--wc-accent); }
 .sidebar-divider:focus-visible { outline: none; }
 /* The tab bar keeps a hairline under every tab, so the active tab's hairline reads as one divider. */
-.sidebar-tabs { display: flex; flex-shrink: 0; min-height: 32px; padding-right: 40px; overflow-x: auto; background: var(--wc-surface); font-size: 12px; box-shadow: inset 0 -1px 0 var(--wc-border); }
-#root:not(.detached-window) .sidebar-tabs { padding-right: 72px; }
+.sidebar-tabs { display: flex; flex-shrink: 0; min-height: 32px; padding-right: 72px; overflow-x: auto; background: var(--wc-surface); font-size: 12px; box-shadow: inset 0 -1px 0 var(--wc-border); }
 .sidebar-tab { position: relative; display: flex; align-items: center; flex-shrink: 0; max-width: 220px; }
 .sidebar-tab:has([aria-selected=true]) { background: var(--wc-background); border-radius: 8px 8px 0 0; }
 .sidebar-tab:has([aria-selected=true])::after { content: ''; position: absolute; inset: 0; border: 1px solid var(--wc-border); border-radius: inherit; pointer-events: none; }
@@ -151,8 +150,9 @@ body { background: var(--wc-background); color: var(--wc-foreground); font-famil
 .view-menu button span { margin-left: auto; color: var(--wc-muted); font-size: 11px; }
 .view-menu button:disabled { color: var(--wc-muted); cursor: default; }
 .view-menu .menu-empty { margin: 0; padding: 7px 10px; color: var(--wc-muted); font-size: 12px; }
-.view-menu button:hover:not(:disabled), .sidebar-toggle:hover { background: var(--wc-overlay); }
+.view-menu button:hover:not(:disabled), .sidebar-toggle:hover:not(:disabled) { background: var(--wc-overlay); }
 .view-menu button:focus-visible, .sidebar-toggle:focus-visible { outline: 2px solid var(--wc-accent); }
+.sidebar-toggle:disabled { opacity: .45; cursor: default; }
 
 /* A dialog sits in the middle of the window: a right-click leaves no room beside the row, and an ask belongs to no row. */
 .rename-scrim, .prompt-scrim { display: flex; align-items: center; justify-content: center; }
