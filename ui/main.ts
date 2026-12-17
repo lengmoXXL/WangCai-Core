@@ -131,9 +131,11 @@ async function start() {
       panes[index].take();
       return;
     }
+    if (step === -1 && pinned !== undefined) void call('focus-workspace-sidebar').catch(console.error);
   };
   disposers.push(window.wangcai.subscribe(windowTopic('core:focus-left'), () => moveKeys(-1)));
   disposers.push(window.wangcai.subscribe(windowTopic('core:focus-right'), () => moveKeys(1)));
+  disposers.push(window.wangcai.subscribe(windowTopic('core:focus-sidebar'), () => workspaceColumn.takeKeys()));
 
   for (const plugin of plugins) {
     const view = await mountPlugin(main, plugin, profile, (options) => tabStrip.open(plugin.id, options));

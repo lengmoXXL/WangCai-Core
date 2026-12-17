@@ -143,6 +143,39 @@ test('a workspace moves into a detached window, greys in the main window and ret
     }
   }));
 
+test('Ctrl+h in a detached window hands the keys to the main workspace sidebar', { timeout: 180000 }, () =>
+  withHome('wangcai-detach-focus-left', { workspaces: [provider], tabs: [] }, async ({ open }) => {
+    const { desktop, page, close } = await open();
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+    try {
+      await page.locator('.workspaces').waitFor();
+      for (let index = 0; index < 2; index += 1) {
+        const box = await page.locator('.workspaces').boundingBox();
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height - 4, { button: 'right' });
+        await page.locator('#workspace-row-menu').getByRole('menuitem', { name: '新建 本机', exact: true }).click();
+        await rowsOf(page).last().waitFor();
+      }
+      await until(async () => (await activeOf(page)) === 'w2');
+      const detachedOpened = desktop.waitForEvent('window');
+      await openMenu(page, rowsOf(page).filter({ hasText: 'ws1' }));
+      const detached = await detachedOpened;
+      detached.on('pageerror', (error) => errors.push(error.message));
+      detached.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+      await detached.locator('.desktop-titlebar .titlebar-workspace').waitFor();
+      await until(async () => (await detached.locator('.workspaces [role=tab]').count()) === 1 && (await activeOf(detached)) === 'w1');
+      await detached.locator('.desktop-main [data-plugin="provider"]').focus();
+      await detached.keyboard.press('Control+h');
+      await until(async () => await page.evaluate(() => document.activeElement?.closest('.workspaces') !== null));
+      assert.equal(await page.evaluate(() => document.activeElement?.dataset.workspace), 'w2');
+      assert.equal(await page.evaluate(() => window.wangcai.call('request', 'provider', 'active')), 'w2', 'the focused main window takes over');
+      assert.deepEqual(errors, []);
+    } finally {
+      await close().catch(() => {});
+    }
+  }));
+
 const channelView = plugin('channel-view', {
   'main.cjs': `exports.activate = ({ global, window, ui }) => {
   window.subscribe('relay', (data) => window.publish('relayed', data));

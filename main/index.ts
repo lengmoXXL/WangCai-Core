@@ -391,6 +391,11 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
       host.window?.focus(existing);
       await focusWindow(existing);
     },
+    'focus-workspace-sidebar': async () => {
+      host.window?.focus('main');
+      await focusWindow('main');
+      host.send(windowTopic('core:focus-sidebar'), undefined, 'main');
+    },
     'window-focused': (window: string) => focusWindow(window),
     'window-close': (_window, request: { workspaceId?: unknown }) => {
       const existing = typeof request?.workspaceId === 'string' ? detachedByWorkspace.get(request.workspaceId) : undefined;
