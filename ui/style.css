@@ -4,9 +4,23 @@ body { background: var(--wc-background); color: var(--wc-foreground); font-famil
   button, input { font-family: inherit; }
 }
 #root { display: flex; overflow: hidden; padding: 3px; box-sizing: border-box; --wc-pane-corner: 8px; --wc-pane-border-width: 1px; }
+#root.detached-window { padding-top: calc(3px + var(--wc-chrome)); }
+.desktop-titlebar { position: fixed; top: 0; left: 0; right: 0; height: var(--wc-chrome); overflow: hidden; background: var(--wc-surface); -webkit-app-region: drag; z-index: 3; }
+.desktop-titlebar-status { display: flex; align-items: center; height: 100%; min-width: 0; padding: 0 12px 0 78px; pointer-events: none; }
+.desktop-titlebar .titlebar-workspace { flex: 0 1 auto; min-width: 0; height: 22px; margin: 0; padding: 0; cursor: default; background: transparent; }
+.desktop-titlebar .titlebar-workspace[hidden] { display: none; }
+/* The row sizes to its content, so the machine name never gets squeezed by the workspace name's budget. */
+.desktop-titlebar .titlebar-workspace .meta { max-width: none; }
 /* Room for the window buttons above the shell's first row; a full screen says 0px, since CSS cannot see the
-   chrome macOS draws. */
-:root { --wc-chrome: 36px; }
+   chrome macOS draws. The workspace metrics live here so the detached window's titlebar row shares them. */
+:root {
+  --wc-chrome: 36px;
+  --wc-workspace-inset: 5px;
+  --wc-workspace-icon-width: 12px;
+  --wc-workspace-name-gap: 2px;
+  --wc-workspace-row-gap: 1px;
+  --wc-workspace-pill-inset: 4px;
+}
 .desktop-main, .sidebar-left, .sidebar-right { overflow: hidden; }
 /* Chromium drops scroll frames when rounded corners clip terminal or editor content. */
 .desktop-main, .sidebar-right { position: relative; padding: var(--wc-pane-border-width); }
@@ -38,14 +52,7 @@ body { background: var(--wc-background); color: var(--wc-foreground); font-famil
 .plugin:focus, .sidebar-panel:focus { outline: none; }
 .plugin-error { flex: 1; min-width: 0; padding: 48px 16px 16px; white-space: pre-wrap; overflow: auto; color: var(--wc-red); }
 .desktop-sidebar { flex-shrink: 0; min-width: 0; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; }
-.sidebar-left {
-  --wc-workspace-inset: 5px;
-  --wc-workspace-icon-width: 12px;
-  --wc-workspace-name-gap: 2px;
-  --wc-workspace-row-gap: 1px;
-  --wc-workspace-pill-inset: 4px;
-  padding-top: var(--wc-chrome); background: var(--wc-surface); -webkit-app-region: drag;
-}
+.sidebar-left { padding-top: var(--wc-chrome); background: var(--wc-surface); -webkit-app-region: drag; }
 .workspace-heading {
   margin: 0 var(--wc-workspace-pill-inset);
   padding: var(--wc-workspace-row-gap) 6px 0 calc(var(--wc-workspace-inset) + var(--wc-workspace-icon-width) + var(--wc-workspace-name-gap));
@@ -65,6 +72,9 @@ body { background: var(--wc-background); color: var(--wc-foreground); font-famil
 .workspace .name, .workspace-group-bar .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace .name { margin-left: var(--wc-workspace-name-gap); color: color-mix(in srgb, var(--wc-foreground) 85%, var(--wc-muted)); }
 .workspace.selected .name { color: var(--wc-foreground); }
+/* A detached workspace stays listed in the parent, greyed, and a click hands focus to its own window. */
+.workspace[data-detached] { opacity: .45; filter: grayscale(1); }
+.workspace[data-detached] .name { color: var(--wc-muted); }
 .workspace .git { display: flex; flex: 0 0 auto; gap: 4px; margin-left: 6px; font-size: 10px; font-variant-numeric: tabular-nums; line-height: 1; }
 .workspace .git[hidden] { display: none; }
 /* The counts borrow the interface red and green on purpose: a `↓`/`↑` pair reads the way a shell prompt's git segment

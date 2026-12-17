@@ -15,6 +15,8 @@ import type { KeymapPayload } from '../main/keymap';
 import type { FontConfig } from '../main/wangcai.api';
 import './style.css';
 
+const pinned = new URLSearchParams(location.search).get('detached') ?? undefined;
+
 const root = document.getElementById('root')!;
 const disposers: Dispose[] = [];
 let closing = false;
@@ -24,6 +26,15 @@ window.addEventListener('beforeunload', () => {
 });
 
 async function start() {
+  if (pinned) {
+    root.classList.add('detached-window');
+    const titlebar = document.createElement('div');
+    titlebar.className = 'desktop-titlebar';
+    const status = document.createElement('div');
+    status.className = 'desktop-titlebar-status';
+    titlebar.append(status);
+    document.body.prepend(titlebar);
+  }
   // Set the window's appearance before plugins load, so the install page is styled while they are still building.
   const { font = {}, ...profile } = await call<Profile & { font?: FontConfig }>('config');
   document.documentElement.style.setProperty('--wc-font', font.family ?? uiFont);
@@ -65,12 +76,15 @@ async function start() {
     tabs: tabStrip,
     closing: () => closing,
     disposers,
+    pinned,
+    titlebar: pinned ? document.querySelector<HTMLElement>('.desktop-titlebar-status') ?? undefined : undefined,
   });
+  workspaceColumn.element.hidden = pinned !== undefined;
   root.append(workspaceColumn.element, main, tabStrip.element);
   sidebarDividers(root, workspaceColumn.element, tabStrip.element, disposers);
   // The order here matches the window. Skip panes that have no page to focus.
   const panes = [
-    { element: workspaceColumn.element, takes: () => true, take: workspaceColumn.takeKeys },
+    ...(pinned === undefined ? [{ element: workspaceColumn.element, takes: () => true, take: workspaceColumn.takeKeys }] : []),
     { element: main, takes: () => workspaceColumn.pageInFront() !== undefined, take: () => handKeysTo(workspaceColumn.pageInFront()) },
     { element: tabStrip.element, takes: tabStrip.takesKeys, take: tabStrip.takeKeys },
   ];

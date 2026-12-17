@@ -18,12 +18,18 @@ export interface CoreHost {
   protocol: { handle(scheme: string, handler: (request: Request) => Response | Promise<Response>): void };
   /** A plugin's file, read through the shell's session. */
   fetch(url: string): Promise<Response>;
-  /** One topic to the window. */
-  send(topic: string, data: unknown): void;
+  /** One topic to a window, or to every window when no id is given. */
+  send(topic: string, data: unknown, window?: string): void;
   openExternal(url: string): Promise<void>;
-  /** Draws the window again, which is what a plugin that was built anew needs. */
+  /** Draws the windows again, which is what a plugin that was built anew needs. */
   reload(): void;
-  fullscreen(): boolean;
+  fullscreen(window?: string): boolean;
+  /** The shell's other windows: a detached workspace opens in one of its own. */
+  window?: {
+    open(request: { id: string; workspaceId: string; title?: string }): Promise<void>;
+    focus(id: string): void;
+    close(id: string): void;
+  };
 }
 
 /** What the shell gets back once Core is running. */
@@ -32,5 +38,9 @@ export interface Core {
   contract: number;
   /** One method the window asks for by name; the shell only forwards the call. */
   dispatch(method: string, ...args: unknown[]): unknown;
+  /** One method the named window asks for by name. */
+  dispatchFrom?(window: string, method: string, ...args: unknown[]): unknown;
+  /** The shell has closed one of its windows. */
+  windowClosed?(window: string): void;
   dispose(): Promise<void>;
 }

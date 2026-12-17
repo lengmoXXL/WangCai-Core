@@ -50,7 +50,7 @@ interface Channel {
 export async function loadPlugins(options: {
   storageDirectory: string; connect: MainContext['connect']; logs: ReturnType<typeof logsOf>;
   profile: Profile; font?: FontConfig;
-  plugins: PluginEntry[]; broadcast: (event: string, data: unknown) => void;
+  plugins: PluginEntry[]; broadcast: (event: string, data: unknown, source?: string) => void;
   keymap: Pick<Keymap, 'add' | 'clear'>;
   workspace: ActiveWorkspace;
 }) {
@@ -82,7 +82,7 @@ export async function loadPlugins(options: {
 
   async function publish(event: string, data: unknown, source?: string) {
     if (event === 'workspace:active') selectWorkspace(data as WorkspaceActive | null, source);
-    broadcast(event, data);
+    broadcast(event, data, source);
     await Promise.all([...channels.values()].flatMap(({ subscriptions }) => [...subscriptions.get(event) ?? []].map(async (callback) => {
       try { await callback(data); } catch (error) { console.error(`Plugin event ${event}:`, error); }
     })));

@@ -37,22 +37,32 @@ export async function workspaceSidebar(options: {
   tabs: WorkspaceTabs;
   closing: () => boolean;
   disposers: Dispose[];
+  /** The workspace this window is pinned to when it was torn off the main window. */
+  pinned?: string;
+  /** Where a detached window draws the pinned row's status in its titlebar. */
+  titlebar?: HTMLElement;
 }) {
-  const { root, providers, tabs, closing, disposers } = options;
+  const { root, providers, tabs, closing, disposers, pinned, titlebar } = options;
   const element = document.createElement('aside');
   element.className = 'desktop-sidebar sidebar-left';
   const rowsByProvider = new Map(providers.map((id) => [id, [] as WorkspaceRow[]]));
-  const servedRows = () => [...rowsByProvider.values()].flat();
+  const allRows = () => [...rowsByProvider.values()].flat();
+  const servedRows = () => pinned === undefined ? allRows() : allRows().filter((row) => row.id === pinned);
+  let detached = new Set<string>(await call<string[]>('detached').catch(() => []));
+  // A detached workspace is greyed in its parent and only usable in its own window.
+  const isDetached = (id: string) => detached.has(id) && id !== pinned;
+  const selectable = (row: WorkspaceRow) => !isDetached(row.id);
   const workspaceOf = (id: string | undefined) => {
-    if (id === undefined) return;
+    if (id === undefined || (pinned !== undefined && id !== pinned)) return;
     for (const [provider, rows] of rowsByProvider) {
       const row = rows.find((row) => row.id === id);
       if (row) return { provider, row };
     }
   };
-  let groups = await call<WorkspaceGroup[]>('groups');
+  let groups = pinned === undefined ? await call<WorkspaceGroup[]>('groups') : [];
   // The workspace in front.
   let active: string | undefined;
+  let titleRow: HTMLElement | undefined;
   // The front the provider last reported, which can arrive before the rows that hold it do.
   let reported: string | undefined;
   // Ids that disappeared from the served rows; late reports for them must not come back.
@@ -163,6 +173,7 @@ export async function workspaceSidebar(options: {
     const at = { left: event.clientX, top: event.clientY };
     const target = event.target as Element;
     const menuRow = target.closest<HTMLElement>('.workspace')?.dataset.workspace;
+    if (pinned !== undefined && menuRow === undefined) return;
     const menuGroup = target.closest<HTMLElement>('.workspace-group')?.dataset.group;
     rowMenu.replaceChildren();
     rowMenu.style.left = `${at.left}px`;
@@ -178,6 +189,13 @@ export async function workspaceSidebar(options: {
     };
     if (menuRow !== undefined) {
       items.push(entry('重命名', () => { hideRowMenu(); openRename({ kind: 'workspace', id: menuRow }); }));
+      if (!detached.has(menuRow)) {
+        items.push(entry('拆出窗口', () => {
+          hideRowMenu();
+          const title = workspaceOf(menuRow)?.row.label;
+          void call<string[]>('window-detach', { workspaceId: menuRow, title }).then(applyDetached).catch(console.error);
+        }));
+      }
       if (menuGroup !== undefined) items.push(entry('移出分组', () => { hideRowMenu(); fileRow(menuRow); }));
       for (const other of groups) {
         if (other.id !== menuGroup) items.push(entry(`移入 ${other.name}`, () => { hideRowMenu(); fileRow(menuRow, other.id); }));
@@ -185,7 +203,9 @@ export async function workspaceSidebar(options: {
       items.push(entry('关闭工作区', () => {
         const provider = workspaceOf(menuRow)?.provider;
         hideRowMenu();
-        if (provider) void call('request', provider, 'workspace-close', { id: menuRow }).then(refreshRows).catch(console.error);
+        if (!provider) return;
+        const closingWindow = isDetached(menuRow) ? call('window-close', { workspaceId: menuRow }).catch(console.error) : Promise.resolve();
+        void closingWindow.then(() => call('request', provider, 'workspace-close', { id: menuRow })).then(refreshRows).catch(console.error);
       }));
     } else if (menuGroup !== undefined) {
       items.push(
@@ -256,10 +276,17 @@ export async function workspaceSidebar(options: {
   };
   const selectWorkspace = (id: string) => {
     const workspace = workspaceOf(id);
-    if (!workspace) return;
+    if (!workspace || isDetached(id)) return;
     reported = id;
     bringForward(workspace, true);
     void call('request', workspace.provider, 'workspace-select', { id }).then(() => tabs.ready(id)).catch(console.error);
+  };
+  const activateWorkspace = (id: string) => {
+    if (isDetached(id)) {
+      void call('window-focus', { workspaceId: id }).catch(console.error);
+      return;
+    }
+    selectWorkspace(id);
   };
 
   let refreshRevision = 0;
@@ -283,21 +310,32 @@ export async function workspaceSidebar(options: {
     for (const id of previous.keys()) if (!presentIds.has(id)) closedWorkspaces.add(id);
     for (const id of presentIds) closedWorkspaces.delete(id);
     if (reported !== undefined && closedWorkspaces.has(reported)) reported = undefined;
-    tabs.closeGone(ids);
-    const front = workspaceOf(reported) ?? workspaceOf(active);
+    const contentIds = rows.filter(selectable).map((row) => row.id);
+    tabs.closeGone(contentIds);
+    const reportedWorkspace = workspaceOf(reported);
+    const activeWorkspace = workspaceOf(active);
+    const front = reportedWorkspace && selectable(reportedWorkspace.row) ? reportedWorkspace
+      : activeWorkspace && selectable(activeWorkspace.row) ? activeWorkspace
+        : undefined;
     if (!front) {
       // The old sidebar still holds the closed row and its neighbors in display order.
       const previousRows = listLines('.workspace');
       const at = previousRows.findIndex((row) => row.dataset.workspace === active);
-      const canSelect = (row: HTMLElement) => isVisibleLine(row) && presentIds.has(row.dataset.workspace!);
+      const canSelect = (row: HTMLElement) => isVisibleLine(row) && presentIds.has(row.dataset.workspace!) && !isDetached(row.dataset.workspace!);
       const neighbor = at < 0 ? undefined
         : previousRows.slice(at + 1).find(canSelect) ?? previousRows.slice(0, at).reverse().find(canSelect);
-      const next = neighbor?.dataset.workspace ?? ids[0];
+      const next = neighbor?.dataset.workspace ?? contentIds[0];
       if (next !== undefined) {
         selectWorkspace(next);
         return;
       }
+      const hadActive = active !== undefined;
       active = undefined;
+      if (hadActive) {
+        tabs.settle(undefined);
+        showRows(rows, shapeOf(rows));
+        return;
+      }
     } else if (front.row.id !== active) {
       bringForward(front);
       return;
@@ -328,6 +366,7 @@ export async function workspaceSidebar(options: {
   };
 
   const saveGroupsAndDraw = () => {
+    if (pinned !== undefined) return;
     void call('save-groups', groups);
     showRows();
   };
@@ -381,6 +420,7 @@ export async function workspaceSidebar(options: {
   const turn = () => {
     frame = (frame + 1) % FRAMES.length;
     for (const mark of workspaceList.querySelectorAll<HTMLElement>('.workspace[data-state="working"] .state')) mark.textContent = markOf('working');
+    if (titleRow?.dataset.state === 'working') titleRow.querySelector<HTMLElement>('.state')!.textContent = markOf('working');
     timer = spinning() ? window.setTimeout(turn, 80) : 0;
   };
   const turnIfWorking = () => { if (!timer && spinning()) turn(); };
@@ -417,10 +457,57 @@ export async function workspaceSidebar(options: {
     cell.title = git ? [git.branch, git.behind && `${git.behind} 个提交待拉取`, git.ahead && `${git.ahead} 个提交待推送`, git.dirty && '有未提交的修改']
       .filter(Boolean).join(' · ') : '';
   };
+  const fillRow = (element: HTMLElement, label: string, machine: string) => {
+    const state = document.createElement('span');
+    state.className = 'state';
+    state.setAttribute('aria-hidden', 'true');
+    const name = document.createElement('span');
+    name.className = 'name';
+    name.textContent = label;
+    const changes = document.createElement('span');
+    changes.className = 'changes';
+    changes.textContent = '*';
+    changes.setAttribute('aria-hidden', 'true');
+    const gitCell = document.createElement('span');
+    gitCell.className = 'git';
+    gitCell.setAttribute('aria-hidden', 'true');
+    const meta = document.createElement('span');
+    meta.className = 'meta';
+    meta.textContent = machine;
+    element.append(state, name, changes, gitCell, meta);
+  };
+  if (titlebar && pinned !== undefined) {
+    titleRow = document.createElement('div');
+    titleRow.className = 'workspace titlebar-workspace';
+    titleRow.setAttribute('role', 'status');
+    titleRow.hidden = true;
+    fillRow(titleRow, '', '');
+    titlebar.append(titleRow);
+  }
+  const syncTitlebar = (rows = servedRows()) => {
+    if (!titleRow) return;
+    const row = rows.find((item) => item.id === pinned);
+    if (!row) {
+      titleRow.hidden = true;
+      return;
+    }
+    titleRow.hidden = false;
+    titleRow.dataset.workspace = row.id;
+    titleRow.querySelector<HTMLElement>('.name')!.textContent = row.label;
+    titleRow.querySelector<HTMLElement>('.meta')!.textContent = row.machine;
+    paint(titleRow, row);
+    paintGit(titleRow, gitStates.get(row.id) ?? null);
+  };
   const rowOf = (id: string) => workspaceList.querySelector<HTMLElement>(`[data-workspace="${CSS.escape(id)}"]`);
+  const markDetached = (element: HTMLElement, id: string) => {
+    const off = isDetached(id);
+    element.toggleAttribute('data-detached', off);
+    element.title = off ? '在独立窗口中打开' : '';
+  };
   const patchState = (row: WorkspaceRow) => {
     const element = rowOf(row.id);
     if (element) paint(element, row);
+    if (row.id === pinned) syncTitlebar();
   };
 
   // The keys walk the list where the eye is: j and k move the cursor a line at a time and leave the workspace in front
@@ -455,7 +542,7 @@ export async function workspaceSidebar(options: {
   // A row is entered as a switch; a group's bar only opens the rows under it.
   const openFocused = () => {
     const id = cursorLine()?.dataset.workspace;
-    if (id !== undefined) selectWorkspace(id);
+    if (id !== undefined) activateWorkspace(id);
     else foldFocusedGroup(true);
   };
   // A g waits for the press after it: a second g is gg, anything else cancels it.
@@ -484,6 +571,7 @@ export async function workspaceSidebar(options: {
   disposers.push(() => workspaceList.removeEventListener('keydown', onListKeys));
 
   const dragEntry = (element: HTMLElement, source: WorkspaceTarget) => {
+    if (pinned !== undefined) return;
     dragSource(element, () => { dragging = source; }, () => { dragging = undefined; }, workspaceList);
   };
 
@@ -494,28 +582,13 @@ export async function workspaceSidebar(options: {
     element.setAttribute('aria-selected', String(row.id === active));
     element.dataset.workspace = row.id;
     element.tabIndex = 0;
-    element.draggable = true;
-    const state = document.createElement('span');
-    state.className = 'state';
-    state.setAttribute('aria-hidden', 'true');
-    const name = document.createElement('span');
-    name.className = 'name';
-    name.textContent = row.label;
-    const changes = document.createElement('span');
-    changes.className = 'changes';
-    changes.textContent = '*';
-    changes.setAttribute('aria-hidden', 'true');
-    const gitCell = document.createElement('span');
-    gitCell.className = 'git';
-    gitCell.setAttribute('aria-hidden', 'true');
-    const meta = document.createElement('span');
-    meta.className = 'meta';
-    meta.textContent = row.machine;
+    element.draggable = pinned === undefined;
     // The machine comes last, so a long name eats into the middle of the line rather than into the address of the machine.
-    element.append(state, name, changes, gitCell, meta);
+    fillRow(element, row.label, row.machine);
     paint(element, row);
     paintGit(element, gitStates.get(row.id) ?? null);
-    onActivate(element, () => selectWorkspace(row.id));
+    markDetached(element, row.id);
+    onActivate(element, () => activateWorkspace(row.id));
     dragEntry(element, { kind: 'workspace', id: row.id });
     return element;
   };
@@ -562,7 +635,10 @@ export async function workspaceSidebar(options: {
     // What was said about a workspace no provider serves any more goes before the rows are drawn: an id used again starts
     // out unsaid.
     for (const id of gitStates.keys()) if (!present.has(id)) gitStates.delete(id);
-    const order = workspaceOrder(rowsByProvider, groups);
+    const source = pinned === undefined
+      ? rowsByProvider
+      : new Map([...rowsByProvider].map(([id, list]) => [id, list.filter((row) => row.id === pinned)]));
+    const order = workspaceOrder(source, groups);
     const listLine = (index: number, within?: WorkspaceGroupEntry) => {
       const line = document.createElement('div');
       line.className = within ? 'workspace-line inside' : 'workspace-line';
@@ -592,18 +668,33 @@ export async function workspaceSidebar(options: {
     const children = order.entries.flatMap((entry, index) =>
       [listLine(index), entry.kind === 'group' ? groupBlock(entry, at => listLine(at, entry)) : workspaceRow(entry.row)]);
     workspaceList.replaceChildren(...children, listLine(order.entries.length));
+    syncTitlebar(rows);
     turnIfWorking();
   };
 
+  const applyDetached = (ids: string[]) => {
+    const next = new Set(ids.filter((id): id is string => typeof id === 'string'));
+    const changed = next.size !== detached.size || [...next].some((id) => !detached.has(id));
+    detached = next;
+    for (const row of allRows()) {
+      const element = rowOf(row.id);
+      if (element) markDetached(element, row.id);
+    }
+    if (changed && pinned === undefined) void refreshRows();
+  };
+
   disposers.push(window.wangcai.subscribe('workspaces', () => void refreshRows()));
+  disposers.push(window.wangcai.subscribe('core:detached', (value) => {
+    if (Array.isArray(value)) applyDetached(value as string[]);
+  }));
   // A command opens a workspace, or a plugin switches one, without the list being clicked.
   disposers.push(window.wangcai.subscribe('workspace:active', (value) => {
     const id = (value as WorkspaceActive | null)?.workspaceId;
-    if (typeof id === 'string' && closedWorkspaces.has(id)) return;
+    if (typeof id === 'string' && (closedWorkspaces.has(id) || isDetached(id))) return;
     reported = id;
     if (!reported || reported === active) return;
     const workspace = workspaceOf(reported);
-    if (workspace) bringForward(workspace);
+    if (workspace && selectable(workspace.row)) bringForward(workspace);
   }));
   disposers.push(window.wangcai.subscribe('workspace-status', (value) => {
     const { id, status } = value as { id: string; status: WorkspaceStatus };
@@ -618,6 +709,7 @@ export async function workspaceSidebar(options: {
     gitStates.set(id, git);
     const element = rowOf(id);
     if (element) paintGit(element, git);
+    if (id === pinned) syncTitlebar();
   }));
   void refreshRows();
 
@@ -632,7 +724,7 @@ export async function workspaceSidebar(options: {
       tabs.takeKeys(pageOf(provider));
       return true;
     }
-    const row = rowsByProvider.get(provider)?.[0];
+    const row = rowsByProvider.get(provider)?.find((item) => selectable(item) && (pinned === undefined || item.id === pinned));
     if (!row) return false;
     selectWorkspace(row.id);
     return true;
