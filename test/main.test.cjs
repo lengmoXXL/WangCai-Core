@@ -46,7 +46,7 @@ test('ui publish stays on the plugin topic even when its name matches a workspac
     const sent = [];
     const core = await startCore(home, [entry], { send(...args) { sent.push(args); } });
     await core.dispatch('plugins');
-    assert.deepEqual(sent, [[uiTopic('workspace', 'active'), { marker: 'ui' }]]);
+    assert.deepEqual(sent, [[uiTopic('workspace', 'active'), { marker: 'ui' }, undefined]]);
     await core.dispose();
   }));
 

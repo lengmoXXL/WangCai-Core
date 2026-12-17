@@ -14,7 +14,7 @@ await esbuild.build({
   external: ['bufferutil', 'utf-8-validate'],
 });
 
-// The window: the page, its scripts and its stylesheet, which the shell serves under its own scheme.
+// The window: the page, its scripts and its stylesheet, which Core serves under its own scheme.
 await build({
   root: join(source, 'ui'),
   build: { outDir: join(source, 'dist/ui'), emptyOutDir: true },

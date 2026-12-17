@@ -10,6 +10,57 @@ export type WindowOpenRequest = {
   };
 };
 
+export interface HostFrameNavigateEvent {
+  url: string;
+  isMainFrame: boolean;
+  frame: { url: string } | null;
+  preventDefault(): void;
+}
+
+export interface HostWindow {
+  webContents: {
+    id: number;
+    send(channel: string, ...args: unknown[]): void;
+    reload(): void;
+    copy(): void;
+    paste(): void;
+    selectAll(): void;
+    on(event: 'before-input-event', listener: (event: { preventDefault(): void }, input: { meta: boolean; control: boolean; alt: boolean; type: string; key: string }) => void): void;
+    on(event: 'will-navigate', listener: (event: { preventDefault(): void }) => void): void;
+    on(event: 'will-frame-navigate', listener: (event: HostFrameNavigateEvent) => void): void;
+    setWindowOpenHandler(handler: (details: { url: string }) => { action: 'deny' | 'allow' }): void;
+  };
+  on(event: 'enter-full-screen' | 'leave-full-screen' | 'closed', listener: () => void): void;
+  on(event: 'close', listener: (event: { preventDefault(): void }) => void): void;
+  on(event: 'page-title-updated', listener: (event: { preventDefault(): void }) => void): void;
+  loadURL(url: string): Promise<void>;
+  isDestroyed(): boolean;
+  isMinimized(): boolean;
+  restore(): void;
+  show(): void;
+  showInactive(): void;
+  focus(): void;
+  maximize(): void;
+  isMaximized(): boolean;
+  close(): void;
+  destroy(): void;
+  getBounds(): { x: number; y: number; width: number; height: number };
+  getNormalBounds(): { x: number; y: number; width: number; height: number };
+}
+
+export interface HostBrowser {
+  BrowserWindow: new (options: Record<string, unknown>) => HostWindow;
+  Menu: {
+    buildFromTemplate(template: unknown[]): unknown;
+    setApplicationMenu(menu: unknown): void;
+  };
+  ipcMain: {
+    handle(channel: string, listener: (event: { sender: { id: number } }, method: string, ...args: unknown[]) => unknown): void;
+  };
+  preload: string;
+  unfocused: boolean;
+}
+
 /** What the shell lends Core: where a run keeps its files, its own version and sources, the Electron
  * capabilities Core answers through, and the installed plugins for this run. */
 export interface CoreHost {
@@ -32,14 +83,16 @@ export interface CoreHost {
   send(topic: string, data: unknown, window?: string): void;
   openExternal(url: string): Promise<void>;
   /** Draws the windows again, which is what a plugin that was built anew needs. */
-  reload(): void;
-  fullscreen(window?: string): boolean;
+  reload?(): void;
+  fullscreen?(window?: string): boolean;
   /** The shell's other windows: a detached workspace opens in one of its own. */
   window?: {
     open(request: WindowOpenRequest): Promise<void>;
     focus(id: string): void;
     close(id: string): void;
   };
+  /** Electron's window primitives, when Core owns the windows rather than the shell. */
+  browser?: HostBrowser;
 }
 
 /** What the shell gets back once Core is running. */
@@ -54,5 +107,7 @@ export interface Core {
   windowClosing?(window: string): Promise<void> | void;
   /** The shell has closed one of its windows. */
   windowClosed?(window: string): void;
+  send?(topic: string, data?: unknown, window?: string): void;
+  focusWindow?(id: string): void;
   dispose(): Promise<void>;
 }

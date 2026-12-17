@@ -1,6 +1,6 @@
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { pluginScheme, pluginsHost, previewMessage, previewScheme, previewUrl, uiFont } from '@lengmoxxl/sdk/bridge';
+import { coreScheme, pluginScheme, pluginsHost, previewMessage, previewScheme, previewUrl, uiFont } from '@lengmoxxl/sdk/bridge';
 import type { CoreHost } from './host';
 import { pluginStylesheet } from './plugins';
 import type { FontConfig } from './wangcai.api';
@@ -14,10 +14,28 @@ const PREVIEW_CSP = "default-src 'none'; script-src 'unsafe-inline' http: https:
 const previewDocument = ({ family = uiFont, size = 13, lineHeight = 1.6 }: FontConfig = {}) => {
   // A font family is serialized inside a script element, where a closing tag would end the script.
   const fontStyle = JSON.stringify({ fontFamily: family, fontSize: `${size}px`, lineHeight: String(lineHeight) }).replaceAll('<', '\\u003c');
-  return `<!doctype html><meta charset="utf-8"><script>
+  return `<!doctype html><meta charset="utf-8"><script>(() => {
+    const follow = (click) => {
+      const node = click.composedPath().find((item) => item && /^(a|area)$/i.test(item.tagName ?? ''));
+      if (!node) return;
+      const attr = node.getAttribute('href') ?? node.getAttributeNS('http://www.w3.org/1999/xlink', 'href') ?? '';
+      const href = attr.trim();
+      if (href.startsWith('#')) return;
+      click.preventDefault();
+      let address;
+      try {
+        address = new URL(href, document.baseURI);
+      } catch {
+        return;
+      }
+      if (address.protocol === 'http:' || address.protocol === 'https:') {
+        location.href = '${previewScheme}://' + address.href;
+      }
+    };
     parent.postMessage('${previewMessage}', '*');
     addEventListener('message', (event) => {
       document.open();
+      addEventListener('click', follow, true);
       document.write(event.data);
       document.close();
       const base = document.createElement('style');
@@ -25,7 +43,7 @@ const previewDocument = ({ family = uiFont, size = 13, lineHeight = 1.6 }: FontC
       document.head.prepend(base);
       if (base.sheet) Object.assign(base.sheet.cssRules[0].style, ${fontStyle});
     });
-  </script>`;
+  })();</script>`;
 };
 
 // Keep the BOM and @charset before the scope, and leave the plugin's rules in their original encoding.
@@ -45,7 +63,33 @@ function scopedStylesheet(id: string, data: ArrayBuffer) {
   ]);
 }
 
-export function registerProtocols(host: Pick<CoreHost, 'protocol' | 'fetch'>, directoryOf: (id: string) => Promise<string | undefined>, font?: FontConfig) {
+// `wangcai-preview://https://example.com/...` arrives with the first slash of the address parsed as the host
+// separator (`host === 'https'`, `pathname === '//example.com/...'`), so the two join back into the address.
+export const externalTarget = (requestUrl: string) => {
+  const url = new URL(requestUrl);
+  if (url.protocol !== `${previewScheme}:` || (url.host !== 'http' && url.host !== 'https') || !url.pathname.startsWith('//')) return undefined;
+  try {
+    return new URL(`${url.host}:${url.pathname}${url.search}${url.hash}`);
+  } catch {
+    return undefined;
+  }
+};
+
+const inside = (root: string, path: string) => {
+  const local = relative(root, path);
+  return Boolean(local) && local !== '..' && !local.startsWith(`..${sep}`) && !isAbsolute(local);
+};
+
+export function registerCoreProtocol(host: Pick<CoreHost, 'protocol' | 'fetch'>, ui = join(__dirname, 'ui')) {
+  host.protocol.handle(coreScheme, async (request) => {
+    const url = new URL(request.url);
+    const path = resolve(ui, decodeURIComponent(url.pathname).replace(/^\/+/, '') || 'index.html');
+    if (!inside(ui, path)) return new Response('Not found', { status: 404 });
+    return host.fetch(pathToFileURL(path).toString());
+  });
+}
+
+export function registerProtocols(host: Pick<CoreHost, 'protocol' | 'fetch' | 'openExternal'>, directoryOf: (id: string) => Promise<string | undefined>, font?: FontConfig) {
   // Serves a loaded plugin's files to the renderer; the directories exist once loading is done.
   host.protocol.handle(pluginScheme, async (request) => {
     const url = new URL(request.url);
@@ -55,8 +99,7 @@ export function registerProtocols(host: Pick<CoreHost, 'protocol' | 'fetch'>, di
     if (!directory) return new Response('Not found', { status: 404 });
     const file = parts.join('/');
     const path = resolve(directory, file);
-    const local = relative(directory, path);
-    if (!local || local === '..' || local.startsWith(`..${sep}`) || isAbsolute(local)) return new Response('Not found', { status: 404 });
+    if (!inside(directory, path)) return new Response('Not found', { status: 404 });
     const response = await host.fetch(pathToFileURL(path).toString());
     const headers = new Headers(response.headers);
     headers.set('Access-Control-Allow-Origin', '*');
@@ -65,7 +108,14 @@ export function registerProtocols(host: Pick<CoreHost, 'protocol' | 'fetch'>, di
     headers.delete('Content-Length');
     return new Response(scopedStylesheet(id, await response.arrayBuffer()), { status: response.status, headers });
   });
-  host.protocol.handle(previewScheme, (request) => request.url === previewUrl
-    ? new Response(previewDocument(font), { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': PREVIEW_CSP } })
-    : new Response('Not found', { status: 404 }));
+  host.protocol.handle(previewScheme, async (request) => {
+    if (request.url === previewUrl) {
+      return new Response(previewDocument(font), { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': PREVIEW_CSP } });
+    }
+    const target = externalTarget(request.url);
+    if (!target) return new Response('Not found', { status: 404 });
+    await host.openExternal(target.toString()).catch(() => undefined);
+    // A 204 keeps the iframe's current document and state instead of replacing it with a restore page.
+    return new Response(null, { status: 204 });
+  });
 }

@@ -3,16 +3,17 @@ import type { Profile, WorkspaceActive } from '@lengmoxxl/sdk';
 import { contractVersion, type Network, type PluginEntry } from '@lengmoxxl/sdk/bridge';
 import { agentInstaller } from './agent';
 import { fontOf, loadConfig, type CoreConfig } from './config';
-import type { Core, CoreHost } from './host';
+import type { Core, CoreHost, WindowOpenRequest } from './host';
 import { keymapOf, type KeyContext } from './keymap';
 import { logsOf } from './log';
 import { connectorOf } from './machines';
 import { loadPlugins, type ActiveWorkspace } from './plugins';
-import { registerProtocols } from './protocols';
+import { registerCoreProtocol, registerProtocols } from './protocols';
 import { syncSources } from './resources';
 import { stateOf } from './state';
 import { themesOf } from './theme';
 import { windowTopic } from './topics';
+import { createWindowManager } from './windows';
 
 export async function prepare(paths: { config: string; storage: string }, networkOf: (value: unknown) => Network) {
   const { config, plugins } = await loadConfig(paths, networkOf);
@@ -34,13 +35,27 @@ export async function prepare(paths: { config: string; storage: string }, networ
 export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreConfig; plugins(): Promise<PluginEntry[]> }): Promise<Core> {
   const { storage } = host.paths;
   const font = fontOf(host.config.font);
-  const logs = logsOf(storage, host.send);
   const state = stateOf(storage);
   syncSources(host.sources, storage, host.version);
-  const agents = agentInstaller(storage, host.config.network, (state) => host.send('core:agent', state));
-  const connect = connectorOf(agents);
   const themes = themesOf(host.config.theme);
   const profile: Profile = { theme: themes[state.theme.read()] ?? Object.values(themes)[0] };
+  let windowManager: ReturnType<typeof createWindowManager> | undefined;
+  const deliver = (topic: string, data?: unknown, window?: string) => {
+    if (windowManager) windowManager.send(topic, data, window);
+    else host.send(topic, data, window);
+  };
+  const logs = logsOf(storage, deliver);
+  const agents = agentInstaller(storage, host.config.network, (value) => deliver('core:agent', value));
+  const connect = connectorOf(agents);
+  const reloadAll = () => { if (windowManager) windowManager.reload(); else host.reload?.(); };
+  const fullscreenOf = (window = 'main') => windowManager ? windowManager.fullscreen(window) : host.fullscreen?.(window) ?? false;
+  const focusWindowById = (id: string) => { if (windowManager) windowManager.focus(id); else host.window?.focus(id); };
+  const closeWindowById = (id: string) => { if (windowManager) windowManager.close(id); else host.window?.close(id); };
+  const openWindow = async (request: WindowOpenRequest) => {
+    if (windowManager) await windowManager.open(request);
+    else await host.window?.open(request);
+  };
+  const canManageWindows = () => Boolean(windowManager || host.window);
 
   // The window, the protocol handlers and key bindings share a single load. An update must finish
   // disposing the previous plugins (including their keys) before any of them can activate again.
@@ -76,9 +91,9 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
   const closeDetachedWindows = async () => {
     const ids = [...detachedByWindow.keys()];
     await Promise.all(ids.map((id) => {
-      if (!host.window) return undefined;
+      if (!canManageWindows()) return undefined;
       const closed = waitForWindowClosed(id);
-      host.window.close(id);
+      closeWindowById(id);
       return closed;
     }));
   };
@@ -96,13 +111,13 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
   };
   const deliverActive = (window: string, data: WorkspaceActive | null) => {
     activeSent.set(window, (activeSent.get(window) ?? 0) + 1);
-    host.send('workspace:active', data, window);
+    deliver('workspace:active', data, window);
   };
   const replayActive = (window: string, workspaceId: string) => {
     const active = activeByWorkspace.get(workspaceId);
     if (active) deliverActive(window, active);
   };
-  const broadcastDetached = () => host.send('core:detached', [...detachedByWorkspace.keys()]);
+  const broadcastDetached = () => deliver('core:detached', [...detachedByWorkspace.keys()]);
   const closeDetached = (windowId: string) => {
     const workspaceId = detachedByWindow.get(windowId);
     if (!workspaceId) return;
@@ -123,11 +138,11 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     const caller = scope?.window;
     if (channel === 'window') {
       if (!caller) throw new Error(`Window event has no current window: ${topic}`);
-      host.send(windowTopic(topic), data, caller);
+      deliver(windowTopic(topic), data, caller);
       return;
     }
     if (channel === 'ui') {
-      host.send(topic, data);
+      deliver(topic, data);
       return;
     }
     if (topic === 'workspace:active') {
@@ -168,12 +183,12 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
         const known = knownWorkspaces();
         for (const [windowId, workspaceId] of [...detachedByWindow]) {
           if (known.has(workspaceId)) continue;
-          host.window?.close(windowId);
+          closeWindowById(windowId);
           closeDetached(windowId);
         }
       }
     }
-    host.send(topic, data);
+    deliver(topic, data);
   };
   let loading: ReturnType<typeof loadPlugins> | undefined;
   let unloading = Promise.resolve();
@@ -189,6 +204,7 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     }
     return unloading;
   };
+  if (host.browser) registerCoreProtocol(host);
   registerProtocols(host, async (id) => (await loaded()).directory(id), font);
   const publishEvent = async (event: string, data: unknown, channel: 'global' | 'window') => (await loaded()).publish(event, data, undefined, channel);
   const request = async (id: string, method: string, params?: unknown) => (await loaded()).request(id, method, params);
@@ -276,7 +292,7 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
   const ask = (kind: 'input' | 'pick', options: object) => new Promise<string | undefined>((resolve) => {
     const id = ++asks;
     asking.set(id, (value) => resolve(typeof value === 'string' ? value : undefined));
-    host.send('core:prompt', { id, kind, ...options }, windowScope.getStore()?.window);
+    deliver('core:prompt', { id, kind, ...options }, windowScope.getStore()?.window);
   });
   // The window and every plugin already mounted take the new colours from this one broadcast; a plugin mounted later
   // reads them out of the profile, which is why it is the profile the switch writes rather than a copy.
@@ -285,7 +301,7 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     if (!name || !themes[name]) return;
     profile.theme = themes[name];
     state.theme.write(name);
-    host.send('theme', profile.theme);
+    deliver('theme', profile.theme);
   };
   // The keys Core binds by itself. Ctrl+h and Ctrl+l are what walks the window's three panes — the list of workspaces,
   // the page of the workspace in front, and the right sidebar's tab in front.
@@ -311,7 +327,7 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
       const window = windowScope.getStore()?.window;
       return window ? requestFrom(window, id, method, params) : request(id, method, params);
     },
-    send: (topic, data) => host.send(topic, data, windowScope.getStore()?.window), open: host.openExternal,
+    send: (topic, data) => deliver(topic, data, windowScope.getStore()?.window), open: host.openExternal,
     machine: () => {
       const window = windowScope.getStore()?.window;
       const active = window && windowWorkspace.get(window);
@@ -330,15 +346,15 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     key: (_window, id: string) => keymap.run(id),
     'prompt-answer': (_window, id: number, value: unknown) => { asking.get(id)?.(value); asking.delete(id); },
     statuses: host.statuses,
-    fullscreen: (window) => host.fullscreen(window),
+    fullscreen: (window) => fullscreenOf(window),
     'agent-retry': async () => {
       await agents.local();
-      host.reload();
+      reloadAll();
     },
     install: async (_window, ids: string[]) => {
       if (!(await host.install(ids))) return;
       await unload();
-      host.reload();
+      reloadAll();
     },
     tabs: () => state.tabs.read(),
     'save-tabs': (_window, records) => state.tabs.write(records),
@@ -351,10 +367,10 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
       if (typeof workspaceId !== 'string') throw new Error('Unknown workspace');
       const existing = detachedByWorkspace.get(workspaceId);
       if (existing) {
-        host.window?.focus(existing);
+        focusWindowById(existing);
         return [...detachedByWorkspace.keys()];
       }
-      if (!host.window) throw new Error('Window management is unavailable');
+      if (!canManageWindows()) throw new Error('Window management is unavailable');
       const windowId = `window-${++windowNumber}`;
       detachedByWindow.set(windowId, workspaceId);
       detachedByWorkspace.set(workspaceId, windowId);
@@ -369,7 +385,7 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
       // Main learns the workspace is detached before the new focused window can report its selection.
       broadcastDetached();
       try {
-        await host.window.open({
+        await openWindow({
           id: windowId, workspaceId, title: typeof input.title === 'string' ? input.title : undefined,
           path: `index.html?detached=${encodeURIComponent(workspaceId)}`,
           options: detachedWindowOptions,
@@ -388,19 +404,19 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     'window-focus': async (_window, request: { workspaceId?: unknown }) => {
       const existing = typeof request?.workspaceId === 'string' ? detachedByWorkspace.get(request.workspaceId) : undefined;
       if (!existing) return;
-      host.window?.focus(existing);
+      focusWindowById(existing);
       await focusWindow(existing);
     },
     'focus-workspace-sidebar': async () => {
-      host.window?.focus('main');
+      focusWindowById('main');
       await focusWindow('main');
-      host.send(windowTopic('core:focus-sidebar'), undefined, 'main');
+      deliver(windowTopic('core:focus-sidebar'), undefined, 'main');
     },
     'window-focused': (window: string) => focusWindow(window),
     'window-close': (_window, request: { workspaceId?: unknown }) => {
       const existing = typeof request?.workspaceId === 'string' ? detachedByWorkspace.get(request.workspaceId) : undefined;
       if (!existing) return;
-      host.window?.close(existing);
+      closeWindowById(existing);
       closeDetached(existing);
     },
   };
@@ -409,30 +425,44 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     if (!answer) throw new Error(`Unknown method: ${method}`);
     return windowScope.run({ window }, () => answer(window, ...args));
   };
+  const handleWindowClosed = (window: string) => {
+    if (window === 'main') {
+      focusedWindow = 'main';
+      detachedByWindow.clear();
+      detachedByWorkspace.clear();
+      windowWorkspace.clear();
+      windowProvider.clear();
+      return;
+    }
+    closeDetached(window);
+    const waiters = closeWaiters.get(window);
+    closeWaiters.delete(window);
+    for (const resolve of waiters ?? []) resolve();
+  };
+  const closeMainWindows = async () => {
+    closingMain = true;
+    await closeDetachedWindows();
+  };
+  if (host.browser) {
+    windowManager = createWindowManager({
+      host: { paths: host.paths, openExternal: host.openExternal, browser: host.browser },
+      background: profile.theme.background,
+      dispatch: dispatchFrom,
+      closed: handleWindowClosed,
+      beforeCloseMain: closeMainWindows,
+    });
+    await windowManager.createMain();
+  }
   return {
     contract: contractVersion,
     dispatch: (method: string, ...args: unknown[]) => dispatchFrom('main', method, ...args),
     dispatchFrom,
+    send: deliver,
+    focusWindow: focusWindowById,
     windowClosing: async (window: string) => {
-      if (window === 'main') {
-        closingMain = true;
-        await closeDetachedWindows();
-      }
+      if (window === 'main') await closeMainWindows();
     },
-    windowClosed: (window: string) => {
-      if (window === 'main') {
-        focusedWindow = 'main';
-        detachedByWindow.clear();
-        detachedByWorkspace.clear();
-        windowWorkspace.clear();
-        windowProvider.clear();
-        return;
-      }
-      closeDetached(window);
-      const waiters = closeWaiters.get(window);
-      closeWaiters.delete(window);
-      for (const resolve of waiters ?? []) resolve();
-    },
+    windowClosed: handleWindowClosed,
     dispose: unload,
   };
 }

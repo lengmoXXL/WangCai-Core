@@ -1,7 +1,7 @@
 # 旺财 Core
 
-旺财的业务内核负责加载 `init.ts`、工作区协议、机器连接和界面。**壳**负责窗口、打包、更新 Core，
-并按 Core 给出的清单安装插件。壳可以从仓库重新构建 Core，装到数据目录后重启。 [WangCai](https://github.com/lengmoXXL/WangCai)
+旺财的业务内核负责加载 `init.ts`、工作区协议、机器连接、窗口和界面。**壳**负责打包、更新 Core，
+并按 Core 给出的清单安装插件；窗口所需的 Electron 能力由壳通过 `CoreHost.browser` 提供。壳可以从仓库重新构建 Core，装到数据目录后重启。 [WangCai](https://github.com/lengmoXXL/WangCai)
 
 ## 快捷键
 
