@@ -27,6 +27,9 @@ window.addEventListener('beforeunload', () => {
 });
 
 async function start() {
+  const reportFocus = () => { void call('window-focused').catch(console.error); };
+  window.addEventListener('focus', reportFocus);
+  disposers.push(() => window.removeEventListener('focus', reportFocus));
   if (pinned) {
     root.classList.add('detached-window');
     const titlebar = document.createElement('div');

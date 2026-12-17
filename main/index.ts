@@ -58,6 +58,12 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
   const rowsByProvider = new Map<string, Set<string>>();
   let providerFront: string | undefined;
   let windowNumber = 0;
+  // The window the person last worked in owns which workspace a provider treats as in front.
+  let focusedWindow = 'main';
+  let closingMain = false;
+  let focusRevision = 0;
+  let focusQueue = Promise.resolve();
+  let restoreFocusAfterClose: (() => void) | undefined;
   // A detached window is independent: Electron's parent relationship keeps a child above its parent on macOS, so
   // clicking the main window could not bring it back in front.
   const detachedWindowOptions = { width: 980, height: 720, minWidth: 740, minHeight: 460, parent: false, offset: { x: 32, y: 32 } };
@@ -77,6 +83,10 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     }));
   };
   const knownWorkspaces = () => new Set([...rowsByProvider.values()].flatMap((ids) => [...ids]));
+  const providerOfWorkspace = (workspaceId: string) => {
+    for (const [provider, ids] of rowsByProvider) if (ids.has(workspaceId)) return provider;
+    return undefined;
+  };
   const setWorkspaceRows = (provider: string, rows: unknown) => {
     if (!Array.isArray(rows)) return;
     const ids = new Set((rows as Array<{ id?: unknown }>).map((row) => row?.id).filter((id): id is string => typeof id === 'string'));
@@ -96,11 +106,16 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
   const closeDetached = (windowId: string) => {
     const workspaceId = detachedByWindow.get(windowId);
     if (!workspaceId) return;
+    const wasFocused = focusedWindow === windowId;
     detachedByWindow.delete(windowId);
     detachedByWorkspace.delete(workspaceId);
     windowWorkspace.delete(windowId);
     windowProvider.delete(windowId);
     activeSent.delete(windowId);
+    if (wasFocused) {
+      focusedWindow = 'main';
+      restoreFocusAfterClose?.();
+    }
     broadcastDetached();
   };
   const broadcast = (topic: string, data: unknown, source?: string, channel: 'global' | 'window' | 'ui' = 'global') => {
@@ -177,10 +192,34 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
   registerProtocols(host, async (id) => (await loaded()).directory(id), font);
   const publishEvent = async (event: string, data: unknown, channel: 'global' | 'window') => (await loaded()).publish(event, data, undefined, channel);
   const request = async (id: string, method: string, params?: unknown) => (await loaded()).request(id, method, params);
-  const restoreMain = async (providerId: string, selected: string) => {
-    const mainActive = windowWorkspace.get('main');
-    if (!mainActive || mainActive === selected || windowProvider.get('main') !== providerId) return;
-    await windowScope.run(undefined, () => request(providerId, 'workspace-select', { id: mainActive })).catch(() => {});
+  // A provider has one workspace in front; focusing a window selects that window's workspace in the provider, and a
+  // selection made in another window is restored to the focused window's workspace.
+  const queueFocusWorkspace = (window: string) => {
+    const revision = ++focusRevision;
+    focusQueue = focusQueue.then(async () => {
+      if (revision !== focusRevision) return;
+      const workspaceId = windowWorkspace.get(window);
+      if (!workspaceId) return;
+      const providerId = windowProvider.get(window) ?? providerOfWorkspace(workspaceId);
+      if (!providerId) return;
+      windowProvider.set(window, providerId);
+      await windowScope.run({ window }, () => request(providerId, 'workspace-select', { id: workspaceId })).catch(() => {});
+    }).catch(() => {});
+    return focusQueue;
+  };
+  const focusWindow = async (window: string) => {
+    if (window !== 'main' && !detachedByWindow.has(window)) return;
+    if (focusedWindow === window) return;
+    focusedWindow = window;
+    await queueFocusWorkspace(window);
+  };
+  restoreFocusAfterClose = () => { if (!closingMain) void queueFocusWorkspace('main'); };
+  const restoreFocused = async (providerId: string, selected: string) => {
+    await focusQueue;
+    const front = focusedWindow === 'main' || detachedByWindow.has(focusedWindow) ? focusedWindow : 'main';
+    const frontWorkspace = windowWorkspace.get(front);
+    if (!frontWorkspace || frontWorkspace === selected || windowProvider.get(front) !== providerId) return;
+    await windowScope.run({ window: front }, () => request(providerId, 'workspace-select', { id: frontWorkspace })).catch(() => {});
   };
   const publishFrom = async (window: string, event: string, data?: unknown, channel: 'global' | 'window' = 'global') => {
     if (channel === 'window') {
@@ -195,6 +234,7 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     if (wanted) replayActive(window, wanted);
   };
   const requestFrom = async (window: string, id: string, method: string, params?: unknown) => {
+    await focusQueue;
     const selectedParam = method === 'workspace-select' && typeof (params as { id?: unknown } | undefined)?.id === 'string'
       ? (params as { id: string }).id
       : undefined;
@@ -216,7 +256,7 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
           windowProvider.set(window, id);
         }
         if ((activeSent.get(window) ?? 0) === before) replayActive(window, selected);
-        if (detachedByWindow.has(window)) await restoreMain(id, selected);
+        await restoreFocused(id, selected);
       }
       return result;
     } catch (error) {
@@ -319,6 +359,8 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
       detachedByWindow.set(windowId, workspaceId);
       detachedByWorkspace.set(workspaceId, windowId);
       windowWorkspace.set(windowId, workspaceId);
+      const detachedProvider = providerOfWorkspace(workspaceId);
+      if (detachedProvider) windowProvider.set(windowId, detachedProvider);
       const cleared = windowWorkspace.get(window) === workspaceId;
       if (cleared) windowWorkspace.delete(window);
       try {
@@ -336,10 +378,13 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
       if (cleared) deliverActive(window, null);
       return [...detachedByWorkspace.keys()];
     },
-    'window-focus': (_window, request: { workspaceId?: unknown }) => {
+    'window-focus': async (_window, request: { workspaceId?: unknown }) => {
       const existing = typeof request?.workspaceId === 'string' ? detachedByWorkspace.get(request.workspaceId) : undefined;
-      if (existing) host.window?.focus(existing);
+      if (!existing) return;
+      host.window?.focus(existing);
+      await focusWindow(existing);
     },
+    'window-focused': (window: string) => focusWindow(window),
     'window-close': (_window, request: { workspaceId?: unknown }) => {
       const existing = typeof request?.workspaceId === 'string' ? detachedByWorkspace.get(request.workspaceId) : undefined;
       if (!existing) return;
@@ -357,10 +402,14 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     dispatch: (method: string, ...args: unknown[]) => dispatchFrom('main', method, ...args),
     dispatchFrom,
     windowClosing: async (window: string) => {
-      if (window === 'main') await closeDetachedWindows();
+      if (window === 'main') {
+        closingMain = true;
+        await closeDetachedWindows();
+      }
     },
     windowClosed: (window: string) => {
       if (window === 'main') {
+        focusedWindow = 'main';
         detachedByWindow.clear();
         detachedByWorkspace.clear();
         windowWorkspace.clear();
