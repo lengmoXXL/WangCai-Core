@@ -1,5 +1,15 @@
 import type { InstallStatus, PluginEntry } from '@lengmoxxl/sdk/bridge';
 
+export type WindowOpenRequest = {
+  id: string; workspaceId: string; title?: string;
+  // Both travel so an older shell can build the route from workspaceId while a newer one loads path.
+  path?: string;
+  options?: {
+    width?: number; height?: number; minWidth?: number; minHeight?: number; parent?: boolean;
+    offset?: { x?: number; y?: number };
+  };
+};
+
 /** What the shell lends Core: where a run keeps its files, its own version and sources, the Electron
  * capabilities Core answers through, and the installed plugins for this run. */
 export interface CoreHost {
@@ -26,7 +36,7 @@ export interface CoreHost {
   fullscreen(window?: string): boolean;
   /** The shell's other windows: a detached workspace opens in one of its own. */
   window?: {
-    open(request: { id: string; workspaceId: string; title?: string }): Promise<void>;
+    open(request: WindowOpenRequest): Promise<void>;
     focus(id: string): void;
     close(id: string): void;
   };
@@ -40,6 +50,8 @@ export interface Core {
   dispatch(method: string, ...args: unknown[]): unknown;
   /** One method the named window asks for by name. */
   dispatchFrom?(window: string, method: string, ...args: unknown[]): unknown;
+  /** The shell is about to close one of its windows, so Core can close the windows that depend on it first. */
+  windowClosing?(window: string): Promise<void> | void;
   /** The shell has closed one of its windows. */
   windowClosed?(window: string): void;
   dispose(): Promise<void>;

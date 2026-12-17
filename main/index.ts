@@ -44,7 +44,7 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
   // The window, the protocol handlers and key bindings share a single load. An update must finish
   // disposing the previous plugins (including their keys) before any of them can activate again.
   const workspace: ActiveWorkspace = {};
-  // Each window has its own workspace in front; a detached workspace lives in a child window of its own. Provider
+  // Each window has its own workspace in front; a detached workspace lives in a window of its own. Provider
   // reports are routed to the window whose workspace they describe, and the latest report per workspace lets a
   // late viewer ask again without disturbing the other window.
   const windowScope = new AsyncLocalStorage<{ window: string; query?: boolean } | undefined>();
@@ -57,6 +57,24 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
   const rowsByProvider = new Map<string, Set<string>>();
   let providerFront: string | undefined;
   let windowNumber = 0;
+  // A detached window is independent: Electron's parent relationship keeps a child above its parent on macOS, so
+  // clicking the main window could not bring it back in front.
+  const detachedWindowOptions = { width: 980, height: 720, minWidth: 740, minHeight: 460, parent: false, offset: { x: 32, y: 32 } };
+  const closeWaiters = new Map<string, Array<() => void>>();
+  const waitForWindowClosed = (window: string) => new Promise<void>((resolve) => {
+    const waiters = closeWaiters.get(window) ?? [];
+    waiters.push(resolve);
+    closeWaiters.set(window, waiters);
+  });
+  const closeDetachedWindows = async () => {
+    const ids = [...detachedByWindow.keys()];
+    await Promise.all(ids.map((id) => {
+      if (!host.window) return undefined;
+      const closed = waitForWindowClosed(id);
+      host.window.close(id);
+      return closed;
+    }));
+  };
   const knownWorkspaces = () => new Set([...rowsByProvider.values()].flatMap((ids) => [...ids]));
   const setWorkspaceRows = (provider: string, rows: unknown) => {
     if (!Array.isArray(rows)) return;
@@ -293,7 +311,11 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
       const cleared = windowWorkspace.get(window) === workspaceId;
       if (cleared) windowWorkspace.delete(window);
       try {
-        await host.window.open({ id: windowId, workspaceId, title: typeof request.title === 'string' ? request.title : undefined });
+        await host.window.open({
+          id: windowId, workspaceId, title: typeof request.title === 'string' ? request.title : undefined,
+          path: `index.html?detached=${encodeURIComponent(workspaceId)}`,
+          options: detachedWindowOptions,
+        });
       } catch (error) {
         closeDetached(windowId);
         if (cleared) windowWorkspace.set(window, workspaceId);
@@ -323,6 +345,9 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     contract: contractVersion,
     dispatch: (method: string, ...args: unknown[]) => dispatchFrom('main', method, ...args),
     dispatchFrom,
+    windowClosing: async (window: string) => {
+      if (window === 'main') await closeDetachedWindows();
+    },
     windowClosed: (window: string) => {
       if (window === 'main') {
         detachedByWindow.clear();
@@ -332,6 +357,9 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
         return;
       }
       closeDetached(window);
+      const waiters = closeWaiters.get(window);
+      closeWaiters.delete(window);
+      for (const resolve of waiters ?? []) resolve();
     },
     dispose: unload,
   };
