@@ -58,6 +58,7 @@ async function start() {
   root.append(installsPage());
   const main = document.createElement('main');
   main.className = 'desktop-main';
+  let mainCollapsed = false;
   const plugins = await call<PluginInfo[]>('plugins');
   if (!plugins.length) main.textContent = '未安装插件';
   main.append(agentDownload());
@@ -69,7 +70,7 @@ async function start() {
   disposers.push(bindWindowKeys(await call<KeymapPayload>('keymap'), corner));
   disposers.push(prompts(root));
   // The tab strip only needs the workspace page when handing focus back to it.
-  const tabStrip = await sidebarTabs(root, () => workspaceColumn.pageInFront());
+  const tabStrip = await sidebarTabs(root, () => mainCollapsed ? undefined : workspaceColumn.pageInFront());
   const providers = plugins.filter((plugin) => plugin.workspaces && !plugin.error).map((plugin) => plugin.id);
   const workspaceColumn = await workspaceSidebar({
     root,
@@ -83,10 +84,32 @@ async function start() {
   workspaceColumn.element.hidden = pinned !== undefined;
   root.append(workspaceColumn.element, main, tabStrip.element);
   sidebarDividers(root, workspaceColumn.element, tabStrip.element, disposers);
+  const mainToggle = pinned === undefined ? document.createElement('button') : undefined;
+  const setMainCollapsed = (collapsed: boolean, focusPage = true) => {
+    mainCollapsed = collapsed;
+    root.classList.toggle('main-collapsed', collapsed);
+    main.hidden = collapsed;
+    mainToggle?.setAttribute('aria-expanded', String(!collapsed));
+    if (collapsed) {
+      if (tabStrip.takesKeys()) tabStrip.takeKeys();
+      else workspaceColumn.takeKeys();
+    } else if (focusPage) {
+      const page = workspaceColumn.pageInFront();
+      if (page) handKeysTo(page);
+    }
+  };
+  if (mainToggle) {
+    mainToggle.className = 'sidebar-toggle main-toggle';
+    mainToggle.textContent = '◨';
+    mainToggle.setAttribute('aria-label', '切换 terminal-agent');
+    mainToggle.setAttribute('aria-expanded', 'true');
+    mainToggle.onclick = () => setMainCollapsed(!mainCollapsed);
+    root.insertBefore(mainToggle, root.querySelector('.sidebar-toggle'));
+  }
   // The order here matches the window. Skip panes that have no page to focus.
   const panes = [
     ...(pinned === undefined ? [{ element: workspaceColumn.element, takes: () => true, take: workspaceColumn.takeKeys }] : []),
-    { element: main, takes: () => workspaceColumn.pageInFront() !== undefined, take: () => handKeysTo(workspaceColumn.pageInFront()) },
+    { element: main, takes: () => !mainCollapsed && workspaceColumn.pageInFront() !== undefined, take: () => handKeysTo(workspaceColumn.pageInFront()) },
     { element: tabStrip.element, takes: tabStrip.takesKeys, take: tabStrip.takeKeys },
   ];
   const moveKeys = (step: -1 | 1) => {
@@ -113,6 +136,7 @@ async function start() {
     const plugin = (value as { plugin?: unknown } | undefined)?.plugin;
     if (typeof plugin !== 'string') return;
     if (tabStrip.reveal(plugin)) return;
+    if (mainCollapsed && providers.includes(plugin)) setMainCollapsed(false, false);
     if (!workspaceColumn.reveal(plugin)) handKeysTo(visiblePageOf(plugin));
   }));
   disposers.push(tabStrip.dispose);

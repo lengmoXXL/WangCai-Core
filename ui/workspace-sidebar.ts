@@ -261,7 +261,7 @@ export async function workspaceSidebar(options: {
   disposers.push(() => document.removeEventListener('keydown', escapeOverlays));
 
   /** A plugin whose views are sidebar tabs has no page in the main pane: Core keeps it hidden. */
-  const pageOf = (provider: string) => document.querySelector<HTMLElement>(`.desktop-main [data-plugin="${provider}"]:not([hidden])`) ?? undefined;
+  const pageOf = (provider: string) => document.querySelector<HTMLElement>(`.desktop-main:not([hidden]) [data-plugin="${provider}"]:not([hidden])`) ?? undefined;
 
   // Selecting a workspace hands focus to its page. Redrawing the same list must leave focus alone.
   const bringForward = ({ provider, row }: { provider: string; row: WorkspaceRow }, pendingSelect = false) => {

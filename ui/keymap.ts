@@ -13,7 +13,7 @@ export const handKeysTo = (page?: HTMLElement) => {
 // A plugin can be drawn in the main pane or in a sidebar tab, so the page that takes the keys is the one of it that is
 // not hidden.
 export const visiblePageOf = (plugin: string) =>
-  [...document.querySelectorAll<HTMLElement>(`[data-plugin="${plugin}"]`)].find((element) => !element.hidden);
+  [...document.querySelectorAll<HTMLElement>(`[data-plugin="${plugin}"]`)].find((element) => !element.closest('[hidden]'));
 
 /** A binding of the window's keymap, with what a matched one runs: the id is handed back to the main process. */
 type RunnableBinding = KeyBinding & { run(): void };

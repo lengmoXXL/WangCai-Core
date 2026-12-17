@@ -6,6 +6,7 @@ export type MenuAnchor = { left: number; top: number };
 // The room the sidebars must leave the main pane, whose style.css minimum is 240px. Only the window's 3px padding sits
 // on top of this budget: both dividers overlap the panes they part, so they take no width. 248 leaves the pane 242px.
 const MAIN_MIN_WIDTH = 248;
+const RIGHT_MIN_WIDTH = 260;
 
 /** The two dividers that size the sidebars, dragged or stepped with the arrow keys. */
 export function sidebarDividers(root: HTMLElement, left: HTMLElement, right: HTMLElement, disposers: Dispose[]) {
@@ -14,8 +15,10 @@ export function sidebarDividers(root: HTMLElement, left: HTMLElement, right: HTM
     left: stored.left ?? 232 / root.clientWidth,
     right: stored.right ?? Math.min(600, root.clientWidth * .4) / root.clientWidth,
   };
+  const padding = parseFloat(getComputedStyle(root).paddingLeft) + parseFloat(getComputedStyle(root).paddingRight);
+  const paints: Array<() => void> = [];
   for (const [side, pane, opposite, minimum] of [
-    ['left', left, right, 120], ['right', right, left, 260],
+    ['left', left, right, 120], ['right', right, left, RIGHT_MIN_WIDTH],
   ] as const) {
     const divider = document.createElement('div');
     divider.className = 'sidebar-divider';
@@ -26,7 +29,15 @@ export function sidebarDividers(root: HTMLElement, left: HTMLElement, right: HTM
     if (side === 'left') left.after(divider); else right.before(divider);
     let painted: number;
     const paint = (requested = root.clientWidth * ratios[side]) => {
-      const maximum = Math.max(minimum, root.clientWidth - (opposite.hidden ? 0 : opposite.getBoundingClientRect().width) - MAIN_MIN_WIDTH);
+      const mainCollapsed = root.classList.contains('main-collapsed');
+      if (side === 'right' && mainCollapsed) {
+        divider.hidden = true;
+        return pane.getBoundingClientRect().width;
+      }
+      const reserved = side === 'left' && mainCollapsed
+        ? padding + (opposite.hidden ? 0 : RIGHT_MIN_WIDTH)
+        : (opposite.hidden ? 0 : opposite.getBoundingClientRect().width) + MAIN_MIN_WIDTH;
+      const maximum = Math.max(minimum, root.clientWidth - reserved);
       painted = Math.round(Math.max(minimum, Math.min(maximum, requested)));
       pane.style.width = `${painted}px`;
       divider.hidden = pane.hidden;
@@ -35,6 +46,7 @@ export function sidebarDividers(root: HTMLElement, left: HTMLElement, right: HTM
       divider.setAttribute('aria-valuenow', String(painted));
       return painted;
     };
+    paints.push(() => paint());
     const resize = (requested: number) => {
       ratios[side] = paint(requested) / root.clientWidth;
       localStorage.setItem('sidebar-ratios', JSON.stringify(ratios));
@@ -64,6 +76,9 @@ export function sidebarDividers(root: HTMLElement, left: HTMLElement, right: HTM
     };
     paint();
   }
+  const classObserver = new MutationObserver(() => { for (const repaint of paints) repaint(); });
+  classObserver.observe(root, { attributes: true, attributeFilter: ['class'] });
+  disposers.push(() => classObserver.disconnect());
 }
 
 // A menu is as large as its entries, so where it fits is only known once they are in the DOM.
