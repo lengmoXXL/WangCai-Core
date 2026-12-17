@@ -87,6 +87,8 @@ test('a workspace moves into a detached window, greys in the main window and ret
       await until(async () => (await detached.locator('.desktop-titlebar .titlebar-workspace').getAttribute('data-state')) === 'idle');
       await until(async () => (await page.locator('.workspace[data-workspace="w1"]').getAttribute('data-state')) === 'idle');
       // Focusing a detached window makes its workspace the provider's front without moving the main window's selection.
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await until(async () => (await page.evaluate(() => window.wangcai.call('request', 'provider', 'active'))) === 'w2');
       await detached.evaluate(() => window.dispatchEvent(new Event('focus')));
       await until(async () => (await page.evaluate(() => window.wangcai.call('request', 'provider', 'active'))) === 'w1');
       assert.equal(await activeOf(page), 'w2', 'focusing a detached window leaves the main selection alone');

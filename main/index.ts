@@ -346,8 +346,8 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     'save-groups': (_window, groups) => state.groups.write(groups),
     open: (_window, url: string) => host.openExternal(url),
     detached: () => [...detachedByWorkspace.keys()],
-    'window-detach': async (window, request: { workspaceId?: unknown; title?: unknown }) => {
-      const workspaceId = request?.workspaceId;
+    'window-detach': async (window, input: { workspaceId?: unknown; title?: unknown }) => {
+      const workspaceId = input?.workspaceId;
       if (typeof workspaceId !== 'string') throw new Error('Unknown workspace');
       const existing = detachedByWorkspace.get(workspaceId);
       if (existing) {
@@ -362,20 +362,27 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
       const detachedProvider = providerOfWorkspace(workspaceId);
       if (detachedProvider) windowProvider.set(windowId, detachedProvider);
       const cleared = windowWorkspace.get(window) === workspaceId;
-      if (cleared) windowWorkspace.delete(window);
+      if (cleared) {
+        windowWorkspace.delete(window);
+        deliverActive(window, null);
+      }
+      // Main learns the workspace is detached before the new focused window can report its selection.
+      broadcastDetached();
       try {
         await host.window.open({
-          id: windowId, workspaceId, title: typeof request.title === 'string' ? request.title : undefined,
+          id: windowId, workspaceId, title: typeof input.title === 'string' ? input.title : undefined,
           path: `index.html?detached=${encodeURIComponent(workspaceId)}`,
           options: detachedWindowOptions,
         });
       } catch (error) {
-        closeDetached(windowId);
         if (cleared) windowWorkspace.set(window, workspaceId);
+        closeDetached(windowId);
+        if (cleared) {
+          const provider = windowProvider.get(window) ?? detachedProvider;
+          if (provider) await windowScope.run({ window }, () => request(provider, 'workspace-select', { id: workspaceId })).catch(() => {});
+        }
         throw error;
       }
-      broadcastDetached();
-      if (cleared) deliverActive(window, null);
       return [...detachedByWorkspace.keys()];
     },
     'window-focus': async (_window, request: { workspaceId?: unknown }) => {
