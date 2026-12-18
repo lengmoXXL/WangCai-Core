@@ -91,7 +91,7 @@ async function start() {
   sidebarDividers(root, workspaceColumn.element, tabStrip.element, disposers);
   const mainToggle = document.createElement('button');
   mainToggle.className = 'sidebar-toggle main-toggle';
-  mainToggle.textContent = '◨';
+  mainToggle.textContent = '◧';
   mainToggle.setAttribute('aria-label', '切换 terminal-agent');
   mainToggle.setAttribute('aria-expanded', 'true');
   const setMainCollapsed = (collapsed: boolean, focusPage = true) => {

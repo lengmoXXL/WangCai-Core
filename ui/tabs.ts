@@ -104,7 +104,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
 
   const toggle = document.createElement('button');
   toggle.className = 'sidebar-toggle';
-  toggle.textContent = '◧';
+  toggle.textContent = '◨';
   toggle.setAttribute('aria-label', '切换右侧栏');
   toggle.setAttribute('aria-expanded', 'false');
   root.append(toggle);
