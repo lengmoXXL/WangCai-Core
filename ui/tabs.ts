@@ -30,7 +30,7 @@ type Tab = {
   variants: Map<string, Variant>;
 };
 
-export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement | undefined, headerHost?: HTMLElement) {
+export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement | undefined) {
   // Scroll events do not bubble, so only a capture-phase listener can see the sidebar panels scroll.
   const SCROLLBAR_IDLE = 700;
   const idleTimers = new WeakMap<Element, number>();
@@ -51,12 +51,9 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
   header.className = 'sidebar-tabs';
   header.setAttribute('role', 'tablist');
   header.setAttribute('aria-label', '侧栏标签页');
-  header.hidden = true;
   const content = document.createElement('div');
   content.className = 'sidebar-content';
-  if (headerHost) headerHost.append(header);
-  else right.append(header);
-  right.append(content);
+  right.append(header, content);
   let active: string | undefined;
   let confirmed: string | undefined;
   let current = '';
@@ -113,7 +110,6 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
   root.append(toggle);
   const setSidebarHidden = (hidden = collapsed || active === undefined || !tabs.size) => {
     right.hidden = hidden;
-    header.hidden = hidden;
     toggle.setAttribute('aria-expanded', String(!hidden));
   };
 

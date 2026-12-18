@@ -32,10 +32,9 @@ async function start() {
   disposers.push(() => window.removeEventListener('focus', reportFocus));
   // A window that opens already focused held focus before this listener existed.
   if (document.hasFocus()) reportFocus();
-  let titlebar: HTMLElement | undefined;
   if (pinned) {
     root.classList.add('detached-window');
-    titlebar = document.createElement('div');
+    const titlebar = document.createElement('div');
     titlebar.className = 'desktop-titlebar';
     const status = document.createElement('div');
     status.className = 'desktop-titlebar-status';
@@ -58,7 +57,6 @@ async function start() {
   const applyChrome = (fullscreen: unknown) => {
     if (fullscreen === true) document.documentElement.style.setProperty('--wc-chrome', '0px');
     else document.documentElement.style.removeProperty('--wc-chrome');
-    document.documentElement.classList.toggle('fullscreen', fullscreen === true);
   };
   disposers.push(window.wangcai.subscribe(fullscreenTopic, applyChrome));
   applyChrome(await call<boolean>('fullscreen'));
@@ -77,7 +75,7 @@ async function start() {
   disposers.push(bindWindowKeys(await call<KeymapPayload>('keymap'), corner));
   disposers.push(prompts(root));
   // The tab strip only needs the workspace page when handing focus back to it.
-  const tabStrip = await sidebarTabs(root, () => mainCollapsed ? undefined : workspaceColumn.pageInFront(), titlebar);
+  const tabStrip = await sidebarTabs(root, () => mainCollapsed ? undefined : workspaceColumn.pageInFront());
   const providers = plugins.filter((plugin) => plugin.workspaces && !plugin.error).map((plugin) => plugin.id);
   const workspaceColumn = await workspaceSidebar({
     root,
@@ -86,7 +84,7 @@ async function start() {
     closing: () => closing,
     disposers,
     pinned,
-    titlebar: titlebar?.querySelector<HTMLElement>('.desktop-titlebar-status') ?? undefined,
+    titlebar: pinned ? document.querySelector<HTMLElement>('.desktop-titlebar-status') ?? undefined : undefined,
   });
   workspaceColumn.element.hidden = pinned !== undefined;
   root.append(workspaceColumn.element, main, tabStrip.element);
