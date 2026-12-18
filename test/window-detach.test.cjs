@@ -264,6 +264,12 @@ test('a detached window collapses its main pane into the tab sidebar', { timeout
       assert.equal(await detached.locator('.sidebar-tabs').evaluate((element) => getComputedStyle(element).backgroundColor), background, 'the detached tab strip shares the window background');
       const mainToggle = detached.getByRole('button', { name: '切换 terminal-agent' });
       await until(async () => !(await mainToggle.isDisabled()));
+      assert.equal(await detached.locator('.desktop-titlebar > .sidebar-tabs').count(), 1, 'the tab strip lives in the detached titlebar');
+      const titleBox = await detached.locator('.desktop-titlebar').boundingBox();
+      const tabsBox = await detached.locator('.sidebar-tabs').boundingBox();
+      assert.ok(Math.abs(tabsBox.y - titleBox.y) < 1.5, 'the tab strip starts on the titlebar row');
+      assert.ok(tabsBox.x >= titleBox.x - 1 && tabsBox.x + tabsBox.width <= titleBox.x + titleBox.width + 1, 'the tab strip stays inside the titlebar');
+      assert.ok(Math.abs(tabsBox.height - titleBox.height) < 2, 'the tab strip fills the titlebar height');
       await mainToggle.click();
       await detached.locator('.desktop-main').waitFor({ state: 'hidden' });
       assert.equal(await detached.locator('.sidebar-left').isVisible(), false);
@@ -279,6 +285,7 @@ test('a detached window collapses its main pane into the tab sidebar', { timeout
       await detached.getByRole('button', { name: '切换右侧栏' }).click();
       await detached.locator('.desktop-main').waitFor({ state: 'visible' });
       assert.equal(await detached.locator('.sidebar-right').isVisible(), false);
+      assert.equal(await detached.locator('.sidebar-tabs').isVisible(), false, 'hiding the tab sidebar hides the titlebar tab strip');
       assert.equal(await mainToggle.isDisabled(), true);
       assert.deepEqual(errors, []);
     } finally {

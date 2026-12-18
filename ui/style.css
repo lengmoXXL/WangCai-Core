@@ -4,9 +4,10 @@ body { background: var(--wc-background); color: var(--wc-foreground); font-famil
   button, input { font-family: inherit; }
 }
 #root { display: flex; overflow: hidden; padding: 3px; box-sizing: border-box; --wc-pane-corner: 8px; --wc-pane-border-width: 1px; }
-#root.detached-window { padding-top: calc(3px + var(--wc-chrome)); }
-.desktop-titlebar { position: fixed; top: 0; left: 0; right: 0; height: var(--wc-chrome); overflow: hidden; background: var(--wc-background); -webkit-app-region: drag; z-index: 3; }
-.desktop-titlebar-status { display: flex; align-items: center; height: 100%; min-width: 0; padding: 0 12px 0 78px; pointer-events: none; }
+#root.detached-window { padding-top: calc(3px + var(--wc-titlebar-height)); }
+.desktop-titlebar { position: fixed; top: 0; left: 0; right: 0; display: flex; height: var(--wc-titlebar-height); overflow: hidden; background: var(--wc-background); -webkit-app-region: drag; z-index: 3; }
+.desktop-titlebar-status { flex: 0 1 auto; display: flex; align-items: center; height: 100%; min-width: 0; padding: 0 12px 0 78px; pointer-events: none; }
+.fullscreen .desktop-titlebar-status { padding-left: 12px; }
 .desktop-titlebar .titlebar-workspace { flex: 0 1 auto; min-width: 0; height: 22px; margin: 0; padding: 0; cursor: default; background: transparent; }
 .desktop-titlebar .titlebar-workspace[hidden] { display: none; }
 /* The row sizes to its content, so the machine name never gets squeezed by the workspace name's budget. */
@@ -15,6 +16,7 @@ body { background: var(--wc-background); color: var(--wc-foreground); font-famil
    chrome macOS draws. The workspace metrics live here so the detached window's titlebar row shares them. */
 :root {
   --wc-chrome: 36px;
+  --wc-titlebar-height: max(var(--wc-chrome), 34px);
   --wc-workspace-inset: 5px;
   --wc-workspace-icon-width: 12px;
   --wc-workspace-name-gap: 2px;
@@ -125,6 +127,8 @@ body { background: var(--wc-background); color: var(--wc-foreground); font-famil
 .sidebar-divider:focus-visible { outline: none; }
 /* The tab bar keeps a hairline under every tab, so the active tab's hairline reads as one divider. */
 .sidebar-tabs { display: flex; flex-shrink: 0; min-height: 32px; padding-right: 72px; overflow-x: auto; background: var(--wc-background); font-size: 12px; box-shadow: inset 0 -1px 0 var(--wc-border); }
+.desktop-titlebar .sidebar-tabs { flex: 1 1 auto; min-width: 0; height: 100%; min-height: 0; box-shadow: none; }
+.desktop-titlebar .sidebar-tab { -webkit-app-region: no-drag; }
 .sidebar-tab { position: relative; display: flex; align-items: center; flex-shrink: 0; max-width: 220px; }
 .sidebar-tab:has([aria-selected=true]) { background: var(--wc-background); border-radius: 8px 8px 0 0; }
 .sidebar-tab:has([aria-selected=true])::after { content: ''; position: absolute; inset: 0; border: 1px solid var(--wc-border); border-radius: inherit; pointer-events: none; }
@@ -137,7 +141,7 @@ body { background: var(--wc-background); color: var(--wc-foreground); font-famil
 .sidebar-tab[data-drop=before]::after { border-left-color: transparent; }
 .sidebar-tab[data-drop=after]::after { border-right-color: transparent; }
 .sidebar-tab button:focus-visible { outline: 2px solid var(--wc-accent); outline-offset: -2px; }
-.plugin[hidden], .desktop-sidebar[hidden], .sidebar-divider[hidden], .sidebar-panel[hidden], .sidebar-tab[hidden] { display: none; }
+.plugin[hidden], .desktop-sidebar[hidden], .sidebar-tabs[hidden], .sidebar-divider[hidden], .sidebar-panel[hidden], .sidebar-tab[hidden] { display: none; }
 .sidebar-toggle { width: 28px; height: 28px; border: 0; border-radius: 4px; background: var(--wc-surface); color: var(--wc-muted); cursor: pointer; -webkit-app-region: no-drag; position: fixed; top: 4px; right: 6px; z-index: 4; }
 .main-toggle { right: 38px; }
 #root.main-collapsed .desktop-main,
