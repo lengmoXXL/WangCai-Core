@@ -37,6 +37,7 @@ export function open({ host }) {
     const line = page.locator('.sidebar-panel:visible .line');
     await line.filter({ hasText: 'still here' }).waitFor();
     assert.equal(await line.evaluate(node => getComputedStyle(node).color), 'rgb(12, 34, 56)');
+    assert.equal(await page.locator('.sidebar-tabs').evaluate((element) => getComputedStyle(element).backgroundColor), await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'the tab strip shares the window background');
     assert.deepEqual(errors, []);
   });
 });

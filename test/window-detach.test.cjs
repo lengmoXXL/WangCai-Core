@@ -259,6 +259,9 @@ test('a detached window collapses its main pane into the tab sidebar', { timeout
       detached.on('pageerror', (error) => errors.push(error.message));
       detached.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
       await detached.locator('.desktop-titlebar .titlebar-workspace').waitFor();
+      const background = await detached.evaluate(() => getComputedStyle(document.body).backgroundColor);
+      assert.equal(await detached.locator('.desktop-titlebar').evaluate((element) => getComputedStyle(element).backgroundColor), background, 'the detached titlebar shares the window background');
+      assert.equal(await detached.locator('.sidebar-tabs').evaluate((element) => getComputedStyle(element).backgroundColor), background, 'the detached tab strip shares the window background');
       const mainToggle = detached.getByRole('button', { name: '切换 terminal-agent' });
       await until(async () => !(await mainToggle.isDisabled()));
       await mainToggle.click();

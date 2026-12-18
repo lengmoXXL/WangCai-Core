@@ -5,7 +5,7 @@ body { background: var(--wc-background); color: var(--wc-foreground); font-famil
 }
 #root { display: flex; overflow: hidden; padding: 3px; box-sizing: border-box; --wc-pane-corner: 8px; --wc-pane-border-width: 1px; }
 #root.detached-window { padding-top: calc(3px + var(--wc-chrome)); }
-.desktop-titlebar { position: fixed; top: 0; left: 0; right: 0; height: var(--wc-chrome); overflow: hidden; background: var(--wc-surface); -webkit-app-region: drag; z-index: 3; }
+.desktop-titlebar { position: fixed; top: 0; left: 0; right: 0; height: var(--wc-chrome); overflow: hidden; background: var(--wc-background); -webkit-app-region: drag; z-index: 3; }
 .desktop-titlebar-status { display: flex; align-items: center; height: 100%; min-width: 0; padding: 0 12px 0 78px; pointer-events: none; }
 .desktop-titlebar .titlebar-workspace { flex: 0 1 auto; min-width: 0; height: 22px; margin: 0; padding: 0; cursor: default; background: transparent; }
 .desktop-titlebar .titlebar-workspace[hidden] { display: none; }
@@ -124,7 +124,7 @@ body { background: var(--wc-background); color: var(--wc-foreground); font-famil
 .sidebar-divider:hover::before, .sidebar-divider:focus-visible::before { background: var(--wc-accent); }
 .sidebar-divider:focus-visible { outline: none; }
 /* The tab bar keeps a hairline under every tab, so the active tab's hairline reads as one divider. */
-.sidebar-tabs { display: flex; flex-shrink: 0; min-height: 32px; padding-right: 72px; overflow-x: auto; background: var(--wc-surface); font-size: 12px; box-shadow: inset 0 -1px 0 var(--wc-border); }
+.sidebar-tabs { display: flex; flex-shrink: 0; min-height: 32px; padding-right: 72px; overflow-x: auto; background: var(--wc-background); font-size: 12px; box-shadow: inset 0 -1px 0 var(--wc-border); }
 .sidebar-tab { position: relative; display: flex; align-items: center; flex-shrink: 0; max-width: 220px; }
 .sidebar-tab:has([aria-selected=true]) { background: var(--wc-background); border-radius: 8px 8px 0 0; }
 .sidebar-tab:has([aria-selected=true])::after { content: ''; position: absolute; inset: 0; border: 1px solid var(--wc-border); border-radius: inherit; pointer-events: none; }
