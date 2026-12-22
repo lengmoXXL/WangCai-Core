@@ -47,7 +47,7 @@ export function open({ host }, record) {
   });
 });
 
-test('switching workspace keeps the same tab strip and selection, refreshing only the content', { timeout: 180000 }, () => {
+test('each workspace remembers its own selected tab without affecting the others', { timeout: 180000 }, () => {
   const view = (id, title) => plugin(id, { 'ui.js': `
 export const title = ${JSON.stringify(title)};
 export function mount() {}
@@ -64,7 +64,7 @@ export function open({ host }) {
   }, async ({ page, errors }) => {
     await inFront(page, 'w1');
     await untilTabs(page, ['一', '二']);
-    // Select the second tab, so a per-workspace selection would have to be re-made on every switch.
+    // The first workspace selects the second tab.
     await openView(page, '二');
     const input = page.locator('.sidebar-panel:visible input');
     await input.fill('w1');
@@ -84,20 +84,70 @@ export function open({ host }) {
       };
     });
 
+    const tab = (name) => page.getByRole('tab', { name, exact: true });
     await page.locator('.workspace[data-workspace=w2]').click();
     await inFront(page, 'w2');
+    // A fresh workspace starts on its first tab, not on the one w1 chose.
     await until(async () => (await input.inputValue()) === '');
     assert.deepEqual(await stableStrip(), {
-      sameTabs: true, sameButtons: true, names: ['一', '二'], selected: ['false', 'true'],
-    }, 'the second workspace reuses the very same tabs and keeps the chosen one');
+      sameTabs: true, sameButtons: true, names: ['一', '二'], selected: ['true', 'false'],
+    }, 'the second workspace reuses the tabs but keeps its own selection');
     await input.fill('w2');
+    await tab('二').click();
+    await tab('一').click();
+    await until(async () => (await input.inputValue()) === 'w2');
 
+    // Switching tabs in w2 leaves w1 on its own tab.
     await page.locator('.workspace[data-workspace=w1]').click();
     await inFront(page, 'w1');
     await until(async () => (await input.inputValue()) === 'w1');
     assert.deepEqual(await stableStrip(), {
       sameTabs: true, sameButtons: true, names: ['一', '二'], selected: ['false', 'true'],
-    }, 'switching back reuses the same tabs and selection again');
+    }, 'switching back restores the first workspace selection');
+    await tab('一').click();
+    await input.fill('w1-one');
+    await page.locator('.workspace[data-workspace=w2]').click();
+    await inFront(page, 'w2');
+    await until(async () => (await input.inputValue()) === 'w2');
+    assert.deepEqual(await stableStrip(), {
+      sameTabs: true, sameButtons: true, names: ['一', '二'], selected: ['true', 'false'],
+    }, 'changing w1 selection does not move the second workspace');
+    assert.deepEqual(errors, []);
+  });
+});
+
+test('a workspace keeps its first tab when its open finishes after switching away', { timeout: 180000 }, () => {
+  const view = plugin('slow', { 'ui.js': `
+let calls = 0;
+export const title = '慢';
+export function mount() {}
+export async function open({ host }) {
+  const n = ++calls;
+  if (n === 2) await new Promise(resolve => { window.release = resolve; });
+  host.tabs({ id: 'slow', title: '慢', mount(panel) {
+    const input = document.createElement('input');
+    panel.append(input);
+    return { dispose() {} };
+  } });
+}
+` });
+  return withWindow('wangcai-background-open-selection', {
+    workspaces: [mockWorkspace({ rows: ['w1', 'w2'].map(mockWorkspaceRow) })],
+    tabs: [view],
+  }, async ({ page, errors }) => {
+    await inFront(page, 'w1');
+    await untilTabs(page, ['慢']);
+    await page.locator('.workspace[data-workspace=w2]').click();
+    await inFront(page, 'w2');
+    await page.waitForFunction(() => typeof window.release === 'function');
+    // Leave w2 before its default tab has opened, then let it arrive in the background.
+    await page.locator('.workspace[data-workspace=w1]').click();
+    await inFront(page, 'w1');
+    await page.evaluate(() => window.release());
+    await until(async () => (await page.locator('.sidebar-panel[data-plugin=slow]').count()) === 2);
+    await page.locator('.workspace[data-workspace=w2]').click();
+    await inFront(page, 'w2');
+    await until(async () => (await page.locator('.sidebar-panel[data-plugin=slow]:visible input').count()) === 1);
     assert.deepEqual(errors, []);
   });
 });

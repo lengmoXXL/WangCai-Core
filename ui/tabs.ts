@@ -56,7 +56,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
   right.append(header, content);
   let active: string | undefined;
   let confirmed: string | undefined;
-  let current = '';
+  const selectedByWorkspace = new Map<string, string>();
   let collapsed = false;
   const tabs = new Map<string, Tab>();
   const plugins = new Map<string, TabPlugin>();
@@ -101,6 +101,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     }
   };
   const variantOf = (plugin: string, workspaceId: string) => tabs.get(plugin)?.variants.get(workspaceId);
+  const selectedOf = (workspaceId: string | undefined) => workspaceId === undefined ? '' : selectedByWorkspace.get(workspaceId) ?? '';
 
   const toggle = document.createElement('button');
   toggle.className = 'sidebar-toggle';
@@ -115,6 +116,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
 
   const drawTabs = () => {
     const shown = active !== undefined;
+    const current = selectedOf(active);
     for (const tab of tabs.values()) {
       const isCurrent = tab.plugin === current;
       tab.element.hidden = !shown;
@@ -126,7 +128,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
   };
   const frontVariant = () => {
     if (right.hidden || active === undefined) return;
-    return variantOf(current, active);
+    return variantOf(selectedOf(active), active);
   };
   const mount = (variant: Variant, showing = false): TabContent => {
     try {
@@ -151,10 +153,16 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
   const takeKeys = (page?: HTMLElement) => handKeysTo(page ?? frontVariant()?.panel ?? mainPage());
   // Whether the sidebar has a tab in front to hand the keys to: without one it is not a pane that can take them.
   const takesKeys = () => frontVariant() !== undefined;
-  const select = (plugin: string, restoring = false) => {
+  const select = (plugin: string, restoring = false, workspaceId = active) => {
     const tab = tabs.get(plugin);
+    if (workspaceId === undefined) return;
+    if (tab) selectedByWorkspace.set(workspaceId, plugin);
+    else selectedByWorkspace.delete(workspaceId);
+    if (workspaceId !== active) {
+      drawTabs();
+      return;
+    }
     if (!restoring) collapsed = false;
-    current = tab ? plugin : '';
     // The plugin's mount and onSelect can focus controls while the user is typing elsewhere.
     const panel = restoring && document.activeElement !== document.body ? variantOf(plugin, active ?? '')?.panel : undefined;
     if (panel) panel.inert = true;
@@ -171,7 +179,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     setSidebarHidden(collapsed);
     // Hiding the sidebar, and showing it with no tab in front, hand the keys over here: `select` goes through `showSelected`,
     // which sets the sidebar's visibility from the tab count, so it would undo the hide or hide an empty sidebar again.
-    if (frontVariant()) select(current);
+    if (frontVariant()) select(selectedOf(active));
     else takeKeys();
   };
 
@@ -190,7 +198,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     tab.element.remove();
     tabs.delete(tab.plugin);
     records.delete(tab.plugin);
-    if (current === tab.plugin) current = '';
+    for (const [workspaceId, plugin] of selectedByWorkspace) if (plugin === tab.plugin) selectedByWorkspace.delete(workspaceId);
   };
   const removeVariant = (tab: Tab, variant: Variant) => {
     // Plugins can keep state from open() in the disposer returned by mount().
@@ -248,7 +256,8 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
       if (focus) {
         focusWhenOpen.delete(key);
         if (workspaceId === active) select(plugin);
-      } else if (!automatic) select(plugin);
+        else selectedByWorkspace.set(workspaceId, plugin);
+      } else if (!automatic) select(plugin, false, workspaceId);
       return;
     }
     const title = options.title || plugins.get(plugin)?.title || plugin;
@@ -302,15 +311,17 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     attempted.delete(key);
     opening.delete(key);
     if (!automatic) {
-      select(plugin);
+      select(plugin, false, workspaceId);
     } else {
       const wanted = focus || focusWhenOpen.has(key);
       focusWhenOpen.delete(key);
-      if (workspaceId !== active) drawTabs();
-      else if (wanted) select(plugin);
+      if (workspaceId !== active) {
+        if (wanted || selectedOf(workspaceId) === '') selectedByWorkspace.set(workspaceId, plugin);
+        drawTabs();
+      } else if (wanted) select(plugin);
       // First tab, or the selected tab's content for this workspace just arrived: restore through select so the mount
       // cannot steal focus while the user is typing elsewhere, and the panel is mounted rather than merely shown.
-      else if (current === '' || current === plugin) select(plugin, true);
+      else if (selectedOf(active) === '' || selectedOf(active) === plugin) select(plugin, true);
       else drawTabs();
     }
     if (updateRecord(plugin, options.id)) save();
@@ -325,7 +336,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     if (exists()) {
       if (focus) {
         focusWhenOpen.delete(key);
-        select(source.id);
+        select(source.id, false, workspaceId);
       }
       return;
     }
@@ -427,6 +438,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
   };
   const forgetWorkspace = (id: string) => {
     epochs.set(id, epochOf(id) + 1);
+    selectedByWorkspace.delete(id);
     for (const source of plugins.values()) {
       source.seen.delete(id);
       const key = scopeKey(source.id, id);
@@ -501,6 +513,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
       }
       tabs.clear();
       plugins.clear();
+      selectedByWorkspace.clear();
       attempted.clear();
       opening.clear();
       replay.clear();
