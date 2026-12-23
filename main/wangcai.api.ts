@@ -8,8 +8,8 @@ import type { Theme } from '@lengmoxxl/sdk';
 import type { Network } from '@lengmoxxl/sdk/bridge';
 import type { KeyContext } from './keymap';
 
-export type { KeyContext, CommandResult } from './keymap';
-export type { Machine, Profile, Theme } from '@lengmoxxl/sdk';
+export type { KeyContext, CommandResult, WindowCreateOptions, WindowMoveOptions, WindowPosition } from './keymap';
+export type { Machine, Profile, Theme, WorkspaceRow } from '@lengmoxxl/sdk';
 export type { Network } from '@lengmoxxl/sdk/bridge';
 
 export interface FontConfig {

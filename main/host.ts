@@ -1,9 +1,16 @@
 import type { InstallStatus, PluginEntry } from '@lengmoxxl/sdk/bridge';
 
+export type WindowPosition = 'left' | 'right' | 'fill' | 'center';
+
+export type WindowBounds = { x: number; y: number; width: number; height: number };
+
 export type WindowOpenRequest = {
-  id: string; workspaceId: string; title?: string;
-  // Both travel so an older shell can build the route from workspaceId while a newer one loads path.
+  id: string; workspaceId?: string; title?: string;
+  // Newer shells load path; older shells build the route from workspaceId, sent only when the window pins a workspace.
   path?: string;
+  position?: WindowPosition;
+  /** The bounds whose display a positioned window opens on; the main window is used when omitted. */
+  anchor?: WindowBounds;
   options?: {
     width?: number; height?: number; minWidth?: number; minHeight?: number; parent?: boolean;
     offset?: { x?: number; y?: number };
@@ -41,15 +48,31 @@ export interface HostWindow {
   showInactive(): void;
   focus(): void;
   maximize(): void;
+  unmaximize(): void;
   isMaximized(): boolean;
+  isFullScreen(): boolean;
+  setFullScreen(flag: boolean): void;
+  setMinimumSize(width: number, height: number): void;
+  setBounds(bounds: WindowBounds): void;
   close(): void;
   destroy(): void;
-  getBounds(): { x: number; y: number; width: number; height: number };
-  getNormalBounds(): { x: number; y: number; width: number; height: number };
+  getBounds(): WindowBounds;
+  getNormalBounds(): WindowBounds;
+}
+
+export interface HostDisplay {
+  workArea: WindowBounds;
+}
+
+export interface HostScreen {
+  getPrimaryDisplay(): HostDisplay;
+  getDisplayMatching(bounds: WindowBounds): HostDisplay;
 }
 
 export interface HostBrowser {
   BrowserWindow: new (options: Record<string, unknown>) => HostWindow;
+  /** The display work areas; the current shell does not lend this yet, so Core falls back to Electron's screen. */
+  screen?: HostScreen;
   Menu: {
     buildFromTemplate(template: unknown[]): unknown;
     setApplicationMenu(menu: unknown): void;

@@ -1,9 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { Profile, WorkspaceActive } from '@lengmoxxl/sdk';
+import type { Profile, WorkspaceActive, WorkspaceRow } from '@lengmoxxl/sdk';
 import { contractVersion, type Network, type PluginEntry } from '@lengmoxxl/sdk/bridge';
 import { agentInstaller } from './agent';
 import { fontOf, loadConfig, type CoreConfig } from './config';
-import type { Core, CoreHost, WindowOpenRequest } from './host';
+import type { Core, CoreHost, WindowOpenRequest, WindowPosition } from './host';
 import { keymapOf, type KeyContext } from './keymap';
 import { logsOf } from './log';
 import { connectorOf } from './machines';
@@ -13,7 +13,7 @@ import { syncSources } from './resources';
 import { stateOf } from './state';
 import { themesOf } from './theme';
 import { windowTopic } from './topics';
-import { createWindowManager } from './windows';
+import { CHILD_SIZE, createWindowManager } from './windows';
 
 export async function prepare(paths: { config: string; storage: string }, networkOf: (value: unknown) => Network) {
   const { config, plugins } = await loadConfig(paths, networkOf);
@@ -66,6 +66,7 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
   const windowScope = new AsyncLocalStorage<{ window: string; query?: boolean } | undefined>();
   const windowWorkspace = new Map<string, string>();
   const windowProvider = new Map<string, string>();
+  const childWindows = new Set<string>();
   const detachedByWindow = new Map<string, string>();
   const detachedByWorkspace = new Map<string, string>();
   const activeByWorkspace = new Map<string, WorkspaceActive>();
@@ -79,17 +80,17 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
   let focusRevision = 0;
   let focusQueue = Promise.resolve();
   let restoreFocusAfterClose: (() => void) | undefined;
-  // A detached window is independent: Electron's parent relationship keeps a child above its parent on macOS, so
+  // Child windows are independent: Electron's parent relationship keeps a child above its parent on macOS, so
   // clicking the main window could not bring it back in front.
-  const detachedWindowOptions = { width: 980, height: 720, minWidth: 740, minHeight: 460, parent: false, offset: { x: 32, y: 32 } };
+  const childWindowOptions = { ...CHILD_SIZE, parent: false, offset: { x: 32, y: 32 } };
   const closeWaiters = new Map<string, Array<() => void>>();
   const waitForWindowClosed = (window: string) => new Promise<void>((resolve) => {
     const waiters = closeWaiters.get(window) ?? [];
     waiters.push(resolve);
     closeWaiters.set(window, waiters);
   });
-  const closeDetachedWindows = async () => {
-    const ids = [...detachedByWindow.keys()];
+  const closeChildWindows = async () => {
+    const ids = [...childWindows];
     await Promise.all(ids.map((id) => {
       if (!canManageWindows()) return undefined;
       const closed = waitForWindowClosed(id);
@@ -118,12 +119,14 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     if (active) deliverActive(window, active);
   };
   const broadcastDetached = () => deliver('core:detached', [...detachedByWorkspace.keys()]);
-  const closeDetached = (windowId: string) => {
+  const closeChild = (windowId: string) => {
     const workspaceId = detachedByWindow.get(windowId);
-    if (!workspaceId) return;
     const wasFocused = focusedWindow === windowId;
-    detachedByWindow.delete(windowId);
-    detachedByWorkspace.delete(workspaceId);
+    childWindows.delete(windowId);
+    if (workspaceId !== undefined) {
+      detachedByWindow.delete(windowId);
+      detachedByWorkspace.delete(workspaceId);
+    }
     windowWorkspace.delete(windowId);
     windowProvider.delete(windowId);
     activeSent.delete(windowId);
@@ -131,7 +134,7 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
       focusedWindow = 'main';
       restoreFocusAfterClose?.();
     }
-    broadcastDetached();
+    if (workspaceId !== undefined) broadcastDetached();
   };
   const broadcast = (topic: string, data: unknown, source?: string, channel: 'global' | 'window' | 'ui' = 'global') => {
     const scope = windowScope.getStore();
@@ -156,19 +159,19 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
       }
       if (!active) {
         let delivered = false;
-        for (const window of ['main', ...detachedByWindow.keys()]) {
+        for (const window of ['main', ...childWindows]) {
           if (windowWorkspace.get(window) !== providerFront) continue;
           deliverActive(window, null);
           delivered = true;
         }
-        if (!delivered && !detachedByWindow.size) deliverActive('main', null);
+        if (!delivered && !childWindows.size) deliverActive('main', null);
         return;
       }
       if (scope?.query) {
         if (caller && windowWorkspace.get(caller) === active.workspaceId) deliverActive(caller, active);
         return;
       }
-      for (const window of ['main', ...detachedByWindow.keys()]) {
+      for (const window of ['main', ...childWindows]) {
         if (windowWorkspace.get(window) === active.workspaceId) deliverActive(window, active);
       }
       if (caller === 'main' && !detachedByWorkspace.has(active.workspaceId) && windowWorkspace.get('main') !== active.workspaceId) {
@@ -184,7 +187,7 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
         for (const [windowId, workspaceId] of [...detachedByWindow]) {
           if (known.has(workspaceId)) continue;
           closeWindowById(windowId);
-          closeDetached(windowId);
+          closeChild(windowId);
         }
       }
     }
@@ -208,6 +211,94 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
   registerProtocols(host, async (id) => (await loaded()).directory(id), font, () => profile.theme.foreground);
   const publishEvent = async (event: string, data: unknown, channel: 'global' | 'window') => (await loaded()).publish(event, data, undefined, channel);
   const request = async (id: string, method: string, params?: unknown) => (await loaded()).request(id, method, params);
+  const listWorkspaces = async (): Promise<WorkspaceRow[]> => {
+    const rows: WorkspaceRow[] = [];
+    const window = windowScope.getStore()?.window ?? focusedWindow;
+    for (const info of (await loaded()).plugins) {
+      if (!info.workspaces || info.error) continue;
+      const reply = await requestFrom(window, info.id, 'workspaces').catch(() => undefined);
+      if (Array.isArray(reply)) rows.push(...reply as WorkspaceRow[]);
+    }
+    return rows;
+  };
+  const positionOf = (value: unknown): WindowPosition => {
+    if (value === 'left' || value === 'right' || value === 'fill' || value === 'center') return value;
+    throw new Error(`Unknown window position: ${String(value)}`);
+  };
+  const placeWindowById = (id: string, position: WindowPosition) => {
+    if (!windowManager) throw new Error('Window management is unavailable');
+    windowManager.place(id, position);
+  };
+  const createChildWindow = async (window: string, input: { workspaceId?: unknown; title?: unknown; position?: unknown } = {}, defaultPosition?: WindowPosition) => {
+    if (!canManageWindows()) throw new Error('Window management is unavailable');
+    const workspaceId = typeof input.workspaceId === 'string' && input.workspaceId ? input.workspaceId : undefined;
+    const title = typeof input.title === 'string' ? input.title : undefined;
+    const explicitPosition = input.position === undefined ? undefined : positionOf(input.position);
+    const position = explicitPosition ?? defaultPosition;
+    if (workspaceId !== undefined) {
+      const existing = detachedByWorkspace.get(workspaceId);
+      if (existing) {
+        if (explicitPosition) placeWindowById(existing, explicitPosition);
+        focusWindowById(existing);
+        return existing;
+      }
+    }
+    const windowId = `window-${++windowNumber}`;
+    childWindows.add(windowId);
+    let detachedProvider: string | undefined;
+    let clearedWorkspace: string | undefined;
+    if (workspaceId !== undefined) {
+      detachedByWindow.set(windowId, workspaceId);
+      detachedByWorkspace.set(workspaceId, windowId);
+      windowWorkspace.set(windowId, workspaceId);
+      detachedProvider = providerOfWorkspace(workspaceId);
+      if (detachedProvider) windowProvider.set(windowId, detachedProvider);
+      if (windowWorkspace.get(window) === workspaceId) {
+        clearedWorkspace = workspaceId;
+        windowWorkspace.delete(window);
+        deliverActive(window, null);
+      }
+      // Main learns the workspace is detached before the new focused window can report its selection.
+      broadcastDetached();
+    }
+    try {
+      await openWindow({
+        id: windowId, workspaceId, title,
+        path: workspaceId === undefined ? 'index.html' : `index.html?detached=${encodeURIComponent(workspaceId)}`,
+        position,
+        anchor: windowManager?.bounds(window),
+        options: childWindowOptions,
+      });
+    } catch (error) {
+      if (clearedWorkspace !== undefined) windowWorkspace.set(window, clearedWorkspace);
+      closeChild(windowId);
+      if (clearedWorkspace !== undefined) {
+        const provider = windowProvider.get(window) ?? detachedProvider;
+        if (provider) await windowScope.run({ window }, () => request(provider, 'workspace-select', { id: clearedWorkspace })).catch(() => {});
+      }
+      throw error;
+    }
+    return windowId;
+  };
+  const moveWindowFor = (window: string, input: { position?: unknown; windowId?: unknown; workspaceId?: unknown }) => {
+    if (typeof input?.windowId === 'string' && typeof input.workspaceId === 'string') {
+      throw new Error('Give either windowId or workspaceId, not both');
+    }
+    const position = positionOf(input?.position);
+    let target = window;
+    if (typeof input.windowId === 'string') {
+      target = input.windowId;
+    } else if (typeof input.workspaceId === 'string') {
+      const existing = detachedByWorkspace.get(input.workspaceId);
+      if (!existing) throw new Error(`Unknown workspace window: ${input.workspaceId}`);
+      target = existing;
+    }
+    if (!childWindows.has(target)) throw new Error(`Not a child window: ${target}`);
+    placeWindowById(target, position);
+  };
+  const toggleMain = (window: string) => {
+    deliver(windowTopic('core:toggle-main'), undefined, window);
+  };
   // A provider has one workspace in front; focusing a window selects that window's workspace in the provider, and a
   // selection made in another window is restored to the focused window's workspace.
   const queueFocusWorkspace = (window: string) => {
@@ -224,7 +315,7 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     return focusQueue;
   };
   const focusWindow = async (window: string) => {
-    if (window !== 'main' && !detachedByWindow.has(window)) return;
+    if (window !== 'main' && !childWindows.has(window)) return;
     if (focusedWindow === window) return;
     focusedWindow = window;
     await queueFocusWorkspace(window);
@@ -232,7 +323,7 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
   restoreFocusAfterClose = () => { if (!closingMain) void queueFocusWorkspace('main'); };
   const restoreFocused = async (providerId: string, selected: string) => {
     await focusQueue;
-    const front = focusedWindow === 'main' || detachedByWindow.has(focusedWindow) ? focusedWindow : 'main';
+    const front = focusedWindow === 'main' || childWindows.has(focusedWindow) ? focusedWindow : 'main';
     const frontWorkspace = windowWorkspace.get(front);
     if (!frontWorkspace || frontWorkspace === selected || windowProvider.get(front) !== providerId) return;
     await windowScope.run({ window: front }, () => request(providerId, 'workspace-select', { id: frontWorkspace })).catch(() => {});
@@ -334,6 +425,10 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
       return active ? activeByWorkspace.get(active)?.machine ?? workspace.machine : workspace.machine;
     }, exec, notify: (message) => logs.notify('core', 'info', message),
     input: (options) => ask('input', options), pick: (options) => ask('pick', options),
+    workspaces: listWorkspaces,
+    createWindow: (options) => createChildWindow(windowScope.getStore()?.window ?? focusedWindow, options, 'center'),
+    moveWindow: async (position, options) => moveWindowFor(windowScope.getStore()?.window ?? focusedWindow, { ...options, position }),
+    toggleMain: () => toggleMain(windowScope.getStore()?.window ?? focusedWindow),
   }, defaultKeys);
   const methods: Record<string, (window: string, ...args: any[]) => unknown> = {
     publish: (window, event: string, data?: unknown, channel?: unknown) => publishFrom(window, event, data, channel === 'window' ? 'window' : 'global'),
@@ -365,40 +460,7 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     'window-detach': async (window, input: { workspaceId?: unknown; title?: unknown }) => {
       const workspaceId = input?.workspaceId;
       if (typeof workspaceId !== 'string') throw new Error('Unknown workspace');
-      const existing = detachedByWorkspace.get(workspaceId);
-      if (existing) {
-        focusWindowById(existing);
-        return [...detachedByWorkspace.keys()];
-      }
-      if (!canManageWindows()) throw new Error('Window management is unavailable');
-      const windowId = `window-${++windowNumber}`;
-      detachedByWindow.set(windowId, workspaceId);
-      detachedByWorkspace.set(workspaceId, windowId);
-      windowWorkspace.set(windowId, workspaceId);
-      const detachedProvider = providerOfWorkspace(workspaceId);
-      if (detachedProvider) windowProvider.set(windowId, detachedProvider);
-      const cleared = windowWorkspace.get(window) === workspaceId;
-      if (cleared) {
-        windowWorkspace.delete(window);
-        deliverActive(window, null);
-      }
-      // Main learns the workspace is detached before the new focused window can report its selection.
-      broadcastDetached();
-      try {
-        await openWindow({
-          id: windowId, workspaceId, title: typeof input.title === 'string' ? input.title : undefined,
-          path: `index.html?detached=${encodeURIComponent(workspaceId)}`,
-          options: detachedWindowOptions,
-        });
-      } catch (error) {
-        if (cleared) windowWorkspace.set(window, workspaceId);
-        closeDetached(windowId);
-        if (cleared) {
-          const provider = windowProvider.get(window) ?? detachedProvider;
-          if (provider) await windowScope.run({ window }, () => request(provider, 'workspace-select', { id: workspaceId })).catch(() => {});
-        }
-        throw error;
-      }
+      await createChildWindow(window, { workspaceId, title: input.title });
       return [...detachedByWorkspace.keys()];
     },
     'window-focus': async (_window, request: { workspaceId?: unknown }) => {
@@ -417,7 +479,7 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
       const existing = typeof request?.workspaceId === 'string' ? detachedByWorkspace.get(request.workspaceId) : undefined;
       if (!existing) return;
       closeWindowById(existing);
-      closeDetached(existing);
+      closeChild(existing);
     },
   };
   const dispatchFrom = (window: string, method: string, ...args: unknown[]) => {
@@ -428,20 +490,21 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
   const handleWindowClosed = (window: string) => {
     if (window === 'main') {
       focusedWindow = 'main';
+      childWindows.clear();
       detachedByWindow.clear();
       detachedByWorkspace.clear();
       windowWorkspace.clear();
       windowProvider.clear();
       return;
     }
-    closeDetached(window);
+    closeChild(window);
     const waiters = closeWaiters.get(window);
     closeWaiters.delete(window);
     for (const resolve of waiters ?? []) resolve();
   };
   const closeMainWindows = async () => {
     closingMain = true;
-    await closeDetachedWindows();
+    await closeChildWindows();
   };
   if (host.browser) {
     windowManager = createWindowManager({

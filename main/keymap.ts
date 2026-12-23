@@ -1,11 +1,29 @@
-import type { Machine, Profile } from '@lengmoxxl/sdk';
+import type { Machine, Profile, WorkspaceRow } from '@lengmoxxl/sdk';
+import type { WindowPosition } from './host';
+
+export type { WindowPosition } from './host';
 
 /** What init.ts holds under `leader`, `timeout`, `keys` and `commands`.
  * The values are the user's own code, so nothing here is trusted beyond its shape. */
 export interface KeymapInput { leader?: unknown; timeout?: unknown; keys?: unknown; commands?: unknown }
 
+export interface WindowCreateOptions {
+  /** The workspace the child window shows pinned; omitted for a second full window. */
+  workspaceId?: string;
+  title?: string;
+  /** Where the child window opens; centered with the default size when omitted. */
+  position?: WindowPosition;
+}
+
+export interface WindowMoveOptions {
+  /** The child window to move; omitted uses the window that ran the binding. */
+  windowId?: string;
+  /** The workspace whose detached window to move. */
+  workspaceId?: string;
+}
+
 /** What a binding's script reaches: publish, request, open, send and notify, the machine in front and the command run
- * on it, the two asks the window draws, the profile, and the binding's own args. */
+ * on it, the two asks the window draws, the profile, the binding's own args, and the child-window controls. */
 export interface KeyContext {
   args?: unknown;
   profile: Profile;
@@ -25,6 +43,14 @@ export interface KeyContext {
   pick(options: { title: string; items: string[] }): Promise<string | undefined>;
   /** Says a message in the corner of the window, which goes away on its own or when it is clicked. */
   notify(message: string): void;
+  /** Lists the workspaces every workspace provider serves. */
+  workspaces(): Promise<WorkspaceRow[]>;
+  /** Creates a child window and returns its id; `position` places it on the screen. */
+  createWindow(options?: WindowCreateOptions): Promise<string>;
+  /** Moves a child window to a screen position. */
+  moveWindow(position: WindowPosition, options?: WindowMoveOptions): Promise<void>;
+  /** Triggers the main pane collapse button of the calling window. */
+  toggleMain(): void;
 }
 
 /** What one command reports: how it ended, and what it wrote, decoded as UTF-8. */

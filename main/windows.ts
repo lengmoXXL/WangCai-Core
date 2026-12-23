@@ -1,8 +1,36 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { coreScheme, fullscreenTopic, link, pluginPageTopic, previewUrl } from '@lengmoxxl/sdk/bridge';
-import type { CoreHost, HostBrowser, HostWindow, WindowOpenRequest } from './host';
+import type { CoreHost, HostBrowser, HostScreen, HostWindow, WindowBounds, WindowOpenRequest, WindowPosition } from './host';
 import { externalTarget } from './protocols';
+
+export const CHILD_SIZE = { width: 980, height: 720, minWidth: 740, minHeight: 460 };
+
+// The shell contract does not lend screen yet, so in Electron Core reads it directly; a shell that lends it wins.
+const electronScreen = () => {
+  if (!process.versions.electron) return undefined;
+  try {
+    return (createRequire(__filename)('electron') as { screen?: HostScreen }).screen;
+  } catch {
+    return undefined;
+  }
+};
+
+const boundsFor = (position: WindowPosition, workArea: WindowBounds, size: { width: number; height: number } = CHILD_SIZE): WindowBounds => {
+  if (position === 'fill') return { ...workArea };
+  if (position === 'left' || position === 'right') {
+    const width = Math.floor(workArea.width / 2);
+    return { x: position === 'left' ? workArea.x : workArea.x + workArea.width - width, y: workArea.y, width, height: workArea.height };
+  }
+  const width = Math.min(size.width, workArea.width);
+  const height = Math.min(size.height, workArea.height);
+  return {
+    x: workArea.x + Math.round((workArea.width - width) / 2),
+    y: workArea.y + Math.round((workArea.height - height) / 2),
+    width, height,
+  };
+};
 
 type WindowManagerOptions = {
   host: Pick<CoreHost, 'paths' | 'openExternal'> & { browser: HostBrowser };
@@ -14,10 +42,18 @@ type WindowManagerOptions = {
 
 export const createWindowManager = ({ host, background, dispatch, closed, beforeCloseMain }: WindowManagerOptions) => {
   const browser = host.browser;
+  const screen = browser.screen ?? electronScreen();
   const windows = new Map<string, HostWindow>();
   const windowIds = new Map<number, string>();
   const fullscreenStates = new Map<string, boolean>();
+  const minSizes = new Map<string, { width: number; height: number }>();
+  const pendingPlace = new Map<string, WindowBounds>();
   const statePath = join(host.paths.storage, 'window-state.json');
+
+  const displayFor = (bounds?: WindowBounds) => {
+    if (!screen) throw new Error('Window screen is unavailable');
+    return bounds ? screen.getDisplayMatching(bounds) : screen.getPrimaryDisplay();
+  };
 
   const send = (topic: string, data?: unknown, windowId?: string) => {
     if (windowId !== undefined) {
@@ -34,9 +70,25 @@ export const createWindowManager = ({ host, background, dispatch, closed, before
     fullscreenStates.set(id, false);
   };
 
+  // A child window placed on half of a small screen must be allowed to be narrower than its own minimum.
+  const applyBounds = (id: string, win: HostWindow, bounds: WindowBounds) => {
+    const min = minSizes.get(id);
+    if (!min) throw new Error(`Unknown child window: ${id}`);
+    win.setMinimumSize(Math.min(min.width, bounds.width), Math.min(min.height, bounds.height));
+    win.setBounds(bounds);
+  };
+
   const attachWindow = (id: string, win: HostWindow) => {
     win.on('enter-full-screen', () => { fullscreenStates.set(id, true); send(fullscreenTopic, true, id); });
-    win.on('leave-full-screen', () => { fullscreenStates.set(id, false); send(fullscreenTopic, false, id); });
+    win.on('leave-full-screen', () => {
+      fullscreenStates.set(id, false);
+      send(fullscreenTopic, false, id);
+      const bounds = pendingPlace.get(id);
+      if (bounds) {
+        pendingPlace.delete(id);
+        applyBounds(id, win, bounds);
+      }
+    });
     win.webContents.on('before-input-event', (event, input) => {
       if (!input.meta || input.control || input.alt || input.type !== 'keyDown') return;
       const key = input.key.toLowerCase();
@@ -79,10 +131,17 @@ export const createWindowManager = ({ host, background, dispatch, closed, before
     const mainWindow = windows.get('main');
     const at = mainWindow && !mainWindow.isDestroyed() ? mainWindow.getBounds() : undefined;
     const parent = options.parent && mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+    const size = { width: options.width ?? CHILD_SIZE.width, height: options.height ?? CHILD_SIZE.height };
+    const min = { width: options.minWidth ?? CHILD_SIZE.minWidth, height: options.minHeight ?? CHILD_SIZE.minHeight };
+    minSizes.set(request.id, min);
+    const positioned = request.position ? boundsFor(request.position, displayFor(request.anchor ?? at).workArea, size) : undefined;
     const detached = new browser.BrowserWindow({
-      width: options.width ?? 980, height: options.height ?? 720,
-      x: at ? at.x + (offset.x ?? 32) : undefined, y: at ? at.y + (offset.y ?? 32) : undefined,
-      minWidth: options.minWidth ?? 740, minHeight: options.minHeight ?? 460,
+      ...(positioned ?? {
+        width: size.width, height: size.height,
+        x: at ? at.x + (offset.x ?? 32) : undefined, y: at ? at.y + (offset.y ?? 32) : undefined,
+      }),
+      minWidth: positioned ? Math.min(min.width, positioned.width) : min.width,
+      minHeight: positioned ? Math.min(min.height, positioned.height) : min.height,
       parent,
       backgroundColor: background,
       title: request.title ? `旺财 — ${request.title}` : '旺财', titleBarStyle: 'hiddenInset',
@@ -98,10 +157,12 @@ export const createWindowManager = ({ host, background, dispatch, closed, before
       windows.delete(request.id);
       windowIds.delete(contentId);
       fullscreenStates.delete(request.id);
+      minSizes.delete(request.id);
+      pendingPlace.delete(request.id);
       closed(request.id);
     });
     try {
-      const page = request.path ?? `index.html?detached=${encodeURIComponent(request.workspaceId)}`;
+      const page = request.path ?? (request.workspaceId !== undefined ? `index.html?detached=${encodeURIComponent(request.workspaceId)}` : 'index.html');
       await detached.loadURL(`${coreScheme}://core/${page.replace(/^\/+/, '')}`);
     } catch (error) {
       if (!detached.isDestroyed()) detached.destroy();
@@ -109,12 +170,26 @@ export const createWindowManager = ({ host, background, dispatch, closed, before
     }
   };
 
+  const place = (id: string, position: WindowPosition) => {
+    const win = windows.get(id);
+    if (!win || win.isDestroyed()) throw new Error(`Unknown window: ${id}`);
+    const bounds = boundsFor(position, displayFor(win.getBounds()).workArea);
+    if (win.isFullScreen()) {
+      // Electron applies bounds only after macOS leaves native fullscreen, so place it when that event arrives.
+      pendingPlace.set(id, bounds);
+      win.setFullScreen(false);
+      return;
+    }
+    if (win.isMaximized()) win.unmaximize();
+    applyBounds(id, win, bounds);
+  };
+
   const createMain = async () => {
     const { maximized, ...bounds } = existsSync(statePath)
       ? JSON.parse(readFileSync(statePath, 'utf8')) as { maximized?: boolean; width?: number; height?: number; x?: number; y?: number }
       : { width: 1180, height: 780 };
     const win = new browser.BrowserWindow({
-      ...bounds, minWidth: 740, minHeight: 460,
+      ...bounds, minWidth: CHILD_SIZE.minWidth, minHeight: CHILD_SIZE.minHeight,
       backgroundColor: background, title: '旺财', titleBarStyle: 'hiddenInset',
       show: !browser.unfocused, focusable: !browser.unfocused,
       webPreferences: { preload: browser.preload },
@@ -166,6 +241,11 @@ export const createWindowManager = ({ host, background, dispatch, closed, before
     send,
     createMain,
     open,
+    bounds: (id: string) => {
+      const win = windows.get(id);
+      return win && !win.isDestroyed() ? win.getBounds() : undefined;
+    },
+    place,
     focus,
     close: (id: string) => { windows.get(id)?.close(); },
     reload: () => { for (const win of windows.values()) if (!win.isDestroyed()) win.webContents.reload(); },

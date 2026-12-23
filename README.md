@@ -19,17 +19,24 @@
 工作区侧栏。
 `init.ts` 的绑定和插件的 `keys` 都把 `event` 写成这几个名字之一即可。
 
-`{ command }` 与 `{ run }` 这两种拿到 `{ args, profile, publish, request, send, open, notify, machine, exec, input, pick }`：`args` 是绑定里写的参数，
+`{ command }` 与 `{ run }` 这两种拿到 `{ args, profile, publish, request, send, open, notify, machine, exec, input, pick, workspaces, createWindow, moveWindow, toggleMain }`：`args` 是绑定里写的参数，
 `profile` 是主题配置，`publish` 在当前窗口发事件，`request` 调插件的界面方法（插件用 `ui.handle` 注册的那些），`send` 只往窗口发一条带名字的消息
 （窗口里订阅这个名字的视图会收到），`open` 打开链接，`notify(message)` 在窗口右下角显示一条消息（多行照排，5 秒后自己消失，点一下立刻关，不抢焦点）。
 
-剩下四个用来在机器上跑命令，参数现问现取：
+下面四个用来在机器上跑命令，参数现问现取：
 
 - `machine()` 是当前工作区的机器（`{ id, name, host?, env? }`），没有工作区在前面时是 `undefined`。
 - `exec(machine, program, args, options?)` 在那台机器上跑一个程序，等它结束，返回 `{ code, stdout, stderr }`（输出按 UTF-8 解码）。
   第一个参数给 `machine()`、自己写 `{ host: 'dev' }`，或给 `undefined` 表示本机；`options` 是 `{ cwd, env }`，`cwd` 缺省 `/`。
 - `input({ title, value?, placeholder? })` 在窗口中间弹输入框，`pick({ title, items })` 弹选择框（打字过滤、上下键移动、Enter 或点一下确认）。
   两个都返回 `Promise`，等到答案才往下走；Esc 或点框外面取消，拿到 `undefined`。弹框期间焦点在框里，答完还给原来那一页。
+
+窗口与工作区接口：
+
+- `workspaces()` 返回所有工作区插件当前提供的工作区列表。
+- `createWindow({ workspaceId?, title?, position? })` 创建子窗口并返回窗口 id。`position` 可以是 `left`、`right`、`fill`、`center`（居中默认大小），缺省 `center`；给了 `workspaceId` 时窗口固定显示该工作区，否则打开一个完整窗口。
+- `moveWindow(position, { workspaceId?, windowId? })` 把子窗口移到 `left`、`right`、`fill` 或 `center`；不指定目标时移动执行这次绑定的窗口。
+- `toggleMain()` 触发窗口右上角的主区域收起按钮。
 
 `desc` 是按下前缀后右下角列出的文字。写成数组则一次按键一行、从这条按键往回数：末项是它自己，前面各项命名上面的前缀
 （`<leader>gs` 写 `['git', '状态']` 就把 `<leader>g` 叫 git）；同一前缀下每条按键贡献的那一行都会列出，所以 `g` 能既是 git 又是 goto。
@@ -69,6 +76,22 @@ Core 自带的键位（都是 `global`）：
 
 同一个序列，local 的绑定压过 global 的；同为 local 或同为 global 时，`init.ts` 的绑定压过插件的，插件的压过 Core
 自带的。
+
+例如绑定一个键，连续选择两个工作区，分别放到左右两半：
+
+```ts
+'<leader>ww': { desc: '左右分屏', global: true, run: async ({ workspaces, pick, createWindow }) => {
+  const rows = await workspaces();
+  const byItem = new Map(rows.map((row) => [`${row.label} (${row.id})`, row.id]));
+  const items = [...byItem.keys()];
+  const left = await pick({ title: '左侧工作区', items });
+  if (left === undefined) return;
+  const right = await pick({ title: '右侧工作区', items: items.filter((item) => item !== left) });
+  if (right === undefined) return;
+  await createWindow({ workspaceId: byItem.get(left), position: 'left' });
+  await createWindow({ workspaceId: byItem.get(right), position: 'right' });
+} },
+```
 
 你自己那份 `init.ts` 大致如下：
 

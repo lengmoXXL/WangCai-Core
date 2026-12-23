@@ -110,7 +110,8 @@ async function start() {
       if (page) handKeysTo(page);
     }
   };
-  mainToggle.onclick = () => setMainCollapsed(!mainCollapsed);
+  const toggleMain = () => { if (!mainToggle.disabled) setMainCollapsed(!mainCollapsed); };
+  mainToggle.onclick = toggleMain;
   root.insertBefore(mainToggle, root.querySelector('.sidebar-toggle'));
   const syncMainToggle = () => { mainToggle.disabled = pinned !== undefined && tabStrip.element.hidden; };
   const tabObserver = new MutationObserver(() => {
@@ -138,6 +139,7 @@ async function start() {
   disposers.push(window.wangcai.subscribe(windowTopic('core:focus-left'), () => moveKeys(-1)));
   disposers.push(window.wangcai.subscribe(windowTopic('core:focus-right'), () => moveKeys(1)));
   disposers.push(window.wangcai.subscribe(windowTopic('core:focus-sidebar'), () => workspaceColumn.takeKeys()));
+  disposers.push(window.wangcai.subscribe(windowTopic('core:toggle-main'), toggleMain));
 
   for (const plugin of plugins) {
     const view = await mountPlugin(main, plugin, profile, (options) => tabStrip.open(plugin.id, options));
