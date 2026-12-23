@@ -4,49 +4,56 @@
 
 ## 快捷键
 
-键位写在 `~/.config/wangcai/init.ts` 的 `keys` 里，用 Neovim 记法。`<leader>` 是前缀键，默认 Ctrl+Space，用同一个文件
-顶层的 `leader` 改它。其余写法：空白只作分隔，空格键写 `<Space>`，字符的大写即 Shift，修饰符是 `<C-…>`、
+键位写在 `~/.config/wangcai/init.ts` 的 `keys` 里，使用 Neovim 记法。`<leader>` 是前缀键，默认 Ctrl+Space，可通过同一文件
+顶层的 `leader` 修改。其余写法：空白只作分隔，空格键写作 `<Space>`，字符的大写表示 Shift，修饰符包括 `<C-…>`、
 `<A-…>`（同 `<M-…>`）、`<D-…>`（Command）与 `<S-…>`，例如 `<leader>ff`、`<C-S-p>`、`g g`。
 
 一个绑定可以执行三类动作：发送事件（`{ event, data }`，当前窗口中订阅该事件的插件与视图都会收到）、
 调用 `commands` 中的函数（`{ command, args }`；`commands` 是 `init.ts` 顶层的映射表，名称对应函数），
 或运行脚本（`{ run }`）。
 
-右侧边栏为每个注册的标签页插件保留一个标签页，所有工作区共享同一组标签页。切换工作区不会重排或重建标签页；
-每个工作区分别记录选中的标签页，切换标签页不影响其他工作区，只刷新当前标签页在该工作区中的内容。标签页不能新建或关闭，没有工作区时不显示标签页。
-发送 `core:show-view` 并携带 `data: { plugin }`，可将该插件的视图切到前台（工作区插件则切换到其工作区），并转移焦点。
-窗口由三部分组成，从左到右依次为工作区侧栏、工作区页面与右侧边栏当前标签页。发送 `core:focus-left`
-将焦点移到左邻格，发送 `core:focus-right` 移到右邻格；无法容纳焦点的格跳过，到达边界后不再移动。分离窗口
+窗口由三部分组成，从左到右依次为工作区侧栏、工作区页面与右侧边栏当前标签页。`core:focus-left`
+将焦点移到左邻格，`core:focus-right` 移到右邻格；无法容纳焦点的格跳过，到达边界后不再移动。分离窗口
 移动到最左端时会回到主窗口的工作区侧栏。
+
+右侧边栏为每个注册的标签页插件保留一个标签页，所有工作区共享同一组标签页。切换工作区不会重排或重建标签页；
+每个工作区分别记录选中的标签页（重启后仍保留），切换标签页不影响其他工作区，只刷新当前标签页在该工作区中的内容。标签页不能新建或关闭，没有工作区时不显示标签页。
+`core:show-view` 携带 `data: { plugin }` 时，会将该插件的视图切到前台（工作区插件则切换到其工作区），并转移焦点。
 `init.ts` 的绑定与插件的 `keys` 中，`event` 可接受任意事件名；Core 内置事件名包括 `core:show-view`、`core:focus-left`、
-`core:focus-right`、`core:focus-sidebar`、`core:toggle-main`（收起主区域）和 `core:toggle-sidebar`（收起右侧栏）。
+`core:focus-right`、`core:focus-sidebar`、`core:toggle-main`（收起主区域）和 `core:toggle-sidebar`（收起右侧边栏）。
 
 `{ command }` 与 `{ run }` 的处理函数接收以下参数：
 `{ args, profile, publish, request, send, open, notify, machine, exec, input, pick, workspaces, createWindow, moveWindow, toggleMain, toggleSidebar }`。
-`args` 是绑定中写的参数，`profile` 是主题配置，`publish` 在当前窗口的 `window` 通道发送事件，`request` 调用插件的界面方法
-（插件通过 `ui.handle` 注册的方法），`send` 只向当前窗口发送一条原始主题消息，供 Core 自身的窗口订阅者使用（如 `plugin-page`），`open`
-打开链接，`notify(message)` 向所有窗口推送一条消息（多行按原样显示，5 秒后自动消失，点击立即关闭，不抢占焦点；同一内容在提示存续期间只显示一次）。
+其中：
 
-以下四个函数用于在机器上执行命令或交互，参数在调用时获取：
+- `args`：绑定中写的参数。
+- `profile`：主题配置。
+- `publish(event, data?)`：在当前窗口的 `window` 通道发送事件。
+- `request(id, method, params?)`：调用插件的界面方法（插件通过 `ui.handle` 注册的方法）。
+- `send(topic, data?)`：只向当前窗口发送一条原始主题消息，供 Core 自身的窗口订阅者使用（如 `plugin-page`）。
+- `open(url)`：打开链接。
+- `notify(message)`：向所有窗口推送一条消息；多行按原样显示，5 秒后自动消失，点击立即关闭，不抢占焦点；同一内容在提示存续期间只显示一次。
+
+以下四个函数用于获取机器信息、执行命令或与窗口交互，参数在调用时获取：
 
 - `machine()` 返回当前窗口工作区对应的机器（`{ id, name, host?, env? }`）；当前窗口没有对应记录时，回退为最近一次 `workspace:active` 报告的机器。
 - `exec(machine, program, args, options?)` 在指定机器上执行程序，等待结束后返回 `{ code, stdout, stderr }`（输出按 UTF-8 解码）。
   第一个参数可传 `machine()`、`{ host: 'dev' }`，或传 `undefined` 表示本机；`options` 为 `{ cwd, env }`，`cwd` 缺省为 `/`。
 - `input({ title, value?, placeholder? })` 在窗口中间显示输入框，`pick({ title, items })` 显示选择框（输入文字过滤、上下键移动、Enter 或点击确认）。
-  两者都返回 `Promise`，等待用户回答后继续；Esc 或点击框外取消，结果为 `undefined`。弹框期间焦点位于框内，完成后返回原页面。
+  两者都返回 `Promise`（异步结果对象），等待用户回答后继续；Esc 或点击框外取消时结果为 `undefined`。弹框期间焦点位于框内，完成后返回原页面。
 
 窗口与工作区接口：
 
 - `workspaces()` 返回所有工作区插件当前提供的工作区列表。
 - `createWindow({ workspaceId?, title?, position? })` 创建子窗口并返回窗口 id。`position` 可以是 `left`、`right`、`fill`、`center`（居中默认大小），缺省 `center`；提供 `workspaceId` 时窗口固定显示该工作区，否则打开完整窗口。
 - `moveWindow(position, { workspaceId?, windowId? })` 将子窗口移到 `left`、`right`、`fill` 或 `center`；未指定目标时，移动执行该次绑定的子窗口。
-- `toggleMain()` 和 `toggleSidebar()` 分别触发窗口右上角的主区域收起按钮与右侧栏按钮。
+- `toggleMain()` 和 `toggleSidebar()` 分别触发窗口右上角的主区域收起按钮与右侧边栏按钮。
 
 `desc` 是按下前缀后显示在右下角的文字。写成数组时，每个元素对应一行按键提示并从当前按键向前回溯：末项描述
 当前按键，前面的项命名其前缀（`<leader>gs` 写 `['git', '状态']` 时，`<leader>g` 显示为 git）；同一前缀下每条按键
-贡献的行都会列出，因此 `g` 可以同时对应 git 与 goto。
+生成的提示行都会列出，因此 `g` 可以同时对应 git 与 goto。
 
-绑定默认是 **local** 的：焦点位于插件页面时才生效（点击页面，或用快捷键显示视图），在其他位置按键不会触发；写
+绑定默认是 **local** 的：焦点位于插件页面时才生效（点击页面或通过快捷键显示视图），在其他位置按键不会触发；设置
 `global: true` 后不再受焦点限制。输入框和终端中同样生效，无需额外声明：绑定的按键序列由窗口接收，页面不会收到这些按键。
 
 焦点在插件页的输入框或终端中时，Ctrl+Shift+Q 离开焦点；Esc 仍正常发送给内部程序，终端中运行的 vim 与
@@ -65,8 +72,8 @@ Core 自带的键位（都是 `global`）：
 | `<C-l>` | 焦点右移一格 |
 
 焦点在终端中时同样可用：Ctrl+h 移到工作区侧栏，Ctrl+l 回到终端，再按一次移到右侧边栏的标签页，再按 Ctrl+h 回到终端。
-`<C-h>` 与 `<C-l>` 会覆盖终端原有的 Ctrl+H（退格）和 Ctrl+L（清屏）；如要改用其他动作，可在 `init.ts` 中用同一序列绑定，
-但重新绑定后终端原有的 Ctrl+H 与 Ctrl+L 仍不可用。
+`<C-h>` 与 `<C-l>` 会覆盖终端原有的 Ctrl+h（退格）和 Ctrl+l（清屏）；如要改用其他动作，可在 `init.ts` 中用同一序列绑定，
+但重新绑定后终端原有的 Ctrl+h 与 Ctrl+l 仍不可用。
 
 插件自带的键位（都是 `global`）：
 
@@ -83,7 +90,7 @@ Core 自带的键位（都是 `global`）：
 同一序列存在多个绑定时，local 绑定优先于 global 绑定；同为 local 或同为 global 时，`init.ts` 优先于插件，
 插件优先于 Core 自带绑定。
 
-例如，绑定一个按键，连续选择两个工作区并分别放到左右两半：
+以下示例绑定一个按键，连续选择两个工作区并分别置于左右两侧：
 
 ```ts
 '<leader>ww': { desc: '左右分屏', global: true, run: async ({ workspaces, pick, createWindow }) => {
@@ -126,7 +133,7 @@ export default {
 
 插件在 `main.cjs` 中使用 `exports.keys = { … }` 声明键位，写法与 `init.ts` 的 `keys` 相同，动作只能发送事件或运行
 自身的 `run`。插件的其他导出（`activate`、`config` 等）见 [插件手册](https://github.com/lengmoXXL/WangCai/blob/main/docs/plugins.md)。
-插件的 local 键仅在存在可见页面时生效：未导出 `open` 时显示的主视图，或其侧栏标签页；否则绑定需要写
-`global: true`。
+插件的 local 键仅在存在可见页面时生效：未导出 `open` 时，页面为显示的主视图；导出 `open` 时，页面为其右侧边栏标签页。
+没有可见页面时，绑定需要写 `global: true`。
 
-修改 `init.ts` 后需重启 App 才生效。
+修改 `init.ts` 后需重启应用才生效。
