@@ -51,6 +51,8 @@ export interface KeyContext {
   moveWindow(position: WindowPosition, options?: WindowMoveOptions): Promise<void>;
   /** Triggers the main pane collapse button of the calling window. */
   toggleMain(): void;
+  /** Triggers the right sidebar button of the calling window. */
+  toggleSidebar(): void;
 }
 
 /** What one command reports: how it ended, and what it wrote, decoded as UTF-8. */

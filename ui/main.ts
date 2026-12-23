@@ -140,6 +140,7 @@ async function start() {
   disposers.push(window.wangcai.subscribe(windowTopic('core:focus-right'), () => moveKeys(1)));
   disposers.push(window.wangcai.subscribe(windowTopic('core:focus-sidebar'), () => workspaceColumn.takeKeys()));
   disposers.push(window.wangcai.subscribe(windowTopic('core:toggle-main'), toggleMain));
+  disposers.push(window.wangcai.subscribe(windowTopic('core:toggle-sidebar'), () => tabStrip.toggleSidebar()));
 
   for (const plugin of plugins) {
     const view = await mountPlugin(main, plugin, profile, (options) => tabStrip.open(plugin.id, options));

@@ -3,18 +3,20 @@ const { writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { test } = require('node:test');
 const { until, withHome } = require('@lengmoxxl/wangcai-testkit');
-const { mockWorkspace, mockWorkspaceRow, press, watch } = require('./core-ui.cjs');
+const { mockWorkspace, mockWorkspaceRow, openView, press, viewPlugin, watch } = require('./core-ui.cjs');
 
 const provider = mockWorkspace({ rows: [mockWorkspaceRow('w1'), mockWorkspaceRow('w2')] });
-const lists = { workspaces: [provider], tabs: [] };
+const tab = viewPlugin('files', '文件');
+const lists = { workspaces: [provider], tabs: [tab] };
 
 const writeInit = (home) => writeFileSync(join(home, '.config/wangcai/init.ts'), `export default {
   workspaces: [${JSON.stringify({ id: provider.id, directory: provider.directory })}],
-  tabs: [],
+  tabs: [${JSON.stringify({ id: tab.id, directory: tab.directory })}],
   keys: {
     '<leader>ww': { desc: '左右分屏', global: true, command: 'split' },
     '<leader>wm': { desc: '填满', global: true, command: 'fill' },
-    '<leader>wt': { desc: '收起主区域', global: true, command: 'toggleMain' },
+    '<leader>wtw': { desc: '切换主区域', global: true, command: 'toggleMain' },
+    '<leader>wtt': { desc: '切换右侧栏', global: true, command: 'toggleSidebar' },
     '<leader>wp': { desc: '普通窗口', global: true, command: 'plain' },
   },
   commands: {
@@ -25,17 +27,24 @@ const writeInit = (home) => writeFileSync(join(home, '.config/wangcai/init.ts'),
     },
     fill: ({ moveWindow }) => moveWindow('fill'),
     toggleMain: ({ toggleMain }) => toggleMain(),
+    toggleSidebar: ({ toggleSidebar }) => toggleSidebar(),
     plain: ({ createWindow }) => createWindow({ title: '普通' }),
   },
 };
 `);
 
-test('init.ts creates positioned child windows, moves them and triggers the collapse button', { timeout: 180000 }, () => withHome('wangcai-window-control', lists, async ({ home, open }) => {
+test('init.ts creates positioned child windows, moves them and triggers both pane toggles', { timeout: 180000 }, () => withHome('wangcai-window-control', lists, async ({ home, open }) => {
   writeInit(home);
   const { desktop, page, close } = await open();
   const errors = watch(page);
   try {
     await page.locator('.workspace[data-workspace="w1"]').waitFor();
+    await page.locator('.workspace[data-workspace="w1"]').click();
+    await openView(page, '文件');
+    await press(page, 'Control+Space', 'w', 't', 't');
+    await page.locator('.sidebar-right').waitFor({ state: 'hidden' });
+    await press(page, 'Control+Space', 'w', 't', 't');
+    await page.locator('.sidebar-right').waitFor({ state: 'visible' });
     await press(page, 'Control+Space', 'w', 'w');
     await until(async () => await desktop.evaluate(({ BrowserWindow }) => {
       const urls = BrowserWindow.getAllWindows().map((win) => win.webContents.getURL());
@@ -65,6 +74,18 @@ test('init.ts creates positioned child windows, moves them and triggers the coll
       return Boolean(detached);
     });
     await detached.locator('.desktop-titlebar .titlebar-workspace').waitFor();
+    await detached.locator('.sidebar-right').waitFor({ state: 'visible' });
+    const mainSidebarVisible = await page.locator('.sidebar-right').isVisible();
+    await press(detached, 'Control+Space', 'w', 't', 'w');
+    await detached.locator('.desktop-main').waitFor({ state: 'hidden' });
+    assert.equal(await page.locator('.desktop-main').isVisible(), true, 'a child shortcut leaves the main window alone');
+    await press(detached, 'Control+Space', 'w', 't', 'w');
+    await detached.locator('.desktop-main').waitFor({ state: 'visible' });
+    await press(detached, 'Control+Space', 'w', 't', 't');
+    await detached.locator('.sidebar-right').waitFor({ state: 'hidden' });
+    assert.equal(await page.locator('.sidebar-right').isVisible(), mainSidebarVisible, 'a child sidebar shortcut leaves the main window alone');
+    await press(detached, 'Control+Space', 'w', 't', 't');
+    await detached.locator('.sidebar-right').waitFor({ state: 'visible' });
     await press(detached, 'Control+Space', 'w', 'm');
     await until(async () => {
       const bounds = await desktop.evaluate(({ BrowserWindow, screen }) => {
@@ -74,9 +95,9 @@ test('init.ts creates positioned child windows, moves them and triggers the coll
       return bounds && JSON.stringify(bounds.bounds) === JSON.stringify(bounds.workArea);
     });
 
-    await press(page, 'Control+Space', 'w', 't');
+    await press(page, 'Control+Space', 'w', 't', 'w');
     await page.locator('.desktop-main').waitFor({ state: 'hidden' });
-    await press(page, 'Control+Space', 'w', 't');
+    await press(page, 'Control+Space', 'w', 't', 'w');
     await page.locator('.desktop-main').waitFor({ state: 'visible' });
 
     await press(page, 'Control+Space', 'w', 'p');

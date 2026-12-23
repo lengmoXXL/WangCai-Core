@@ -299,6 +299,9 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
   const toggleMain = (window: string) => {
     deliver(windowTopic('core:toggle-main'), undefined, window);
   };
+  const toggleSidebar = (window: string) => {
+    deliver(windowTopic('core:toggle-sidebar'), undefined, window);
+  };
   // A provider has one workspace in front; focusing a window selects that window's workspace in the provider, and a
   // selection made in another window is restored to the focused window's workspace.
   const queueFocusWorkspace = (window: string) => {
@@ -429,6 +432,7 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     createWindow: (options) => createChildWindow(windowScope.getStore()?.window ?? focusedWindow, options, 'center'),
     moveWindow: async (position, options) => moveWindowFor(windowScope.getStore()?.window ?? focusedWindow, { ...options, position }),
     toggleMain: () => toggleMain(windowScope.getStore()?.window ?? focusedWindow),
+    toggleSidebar: () => toggleSidebar(windowScope.getStore()?.window ?? focusedWindow),
   }, defaultKeys);
   const methods: Record<string, (window: string, ...args: any[]) => unknown> = {
     publish: (window, event: string, data?: unknown, channel?: unknown) => publishFrom(window, event, data, channel === 'window' ? 'window' : 'global'),

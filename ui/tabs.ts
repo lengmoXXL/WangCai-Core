@@ -163,7 +163,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     if (!restoring || document.activeElement === document.body) takeKeys();
     tab?.button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   };
-  toggle.onclick = () => {
+  const toggleSidebar = () => {
     collapsed = !right.hidden;
     setSidebarHidden(collapsed);
     // Hiding the sidebar, and showing it with no tab in front, hand the keys over here: `select` goes through `showSelected`,
@@ -171,6 +171,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     if (frontVariant()) select(selectedOf(active));
     else takeKeys();
   };
+  toggle.onclick = toggleSidebar;
 
   const disposeContent = (content: TabContent) => {
     void disposeSafely(() => content.dispose());
@@ -470,6 +471,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     register,
     takeKeys,
     takesKeys,
+    toggleSidebar,
     open(plugin: string, options: TabOptions) {
       add(plugin, options);
     },
