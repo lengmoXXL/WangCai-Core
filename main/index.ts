@@ -205,7 +205,7 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     return unloading;
   };
   if (host.browser) registerCoreProtocol(host);
-  registerProtocols(host, async (id) => (await loaded()).directory(id), font);
+  registerProtocols(host, async (id) => (await loaded()).directory(id), font, () => profile.theme.foreground);
   const publishEvent = async (event: string, data: unknown, channel: 'global' | 'window') => (await loaded()).publish(event, data, undefined, channel);
   const request = async (id: string, method: string, params?: unknown) => (await loaded()).request(id, method, params);
   // A provider has one workspace in front; focusing a window selects that window's workspace in the provider, and a

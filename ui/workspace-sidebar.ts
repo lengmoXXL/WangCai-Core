@@ -79,6 +79,7 @@ export async function workspaceSidebar(options: {
   heading.textContent = '工作区';
   const workspaceList = document.createElement('nav');
   workspaceList.className = 'workspaces';
+  workspaceList.setAttribute('data-wc-scrollbar-hidden', '');
   workspaceList.setAttribute('role', 'tablist');
   workspaceList.setAttribute('aria-labelledby', heading.id);
   workspaceList.setAttribute('aria-orientation', 'vertical');

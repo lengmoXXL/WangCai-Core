@@ -33,6 +33,7 @@ test('the preview scheme serves its wrapper document and nothing else', async ()
   assert.equal(page.headers.get('content-type'), 'text/html; charset=utf-8');
   const html = await page.text();
   assert.match(html, /parent\.postMessage\('wangcai-preview', '\*'\)/);
+  assert.match(html, /html::-webkit-scrollbar/, 'the frame carries Core scrollbar rules');
   assert.equal((await handler({ url: 'wangcai-preview://preview/next.html' })).status, 404);
 });
 

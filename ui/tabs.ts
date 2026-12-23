@@ -31,24 +31,13 @@ type Tab = {
 };
 
 export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement | undefined) {
-  // Scroll events do not bubble, so only a capture-phase listener can see the sidebar panels scroll.
-  const SCROLLBAR_IDLE = 700;
-  const idleTimers = new WeakMap<Element, number>();
-  const onScroll = (event: Event) => {
-    const target = event.target;
-    if (!(target instanceof HTMLElement) || !target.closest('.sidebar-right')) return;
-    target.dataset.scrolling = '';
-    clearTimeout(idleTimers.get(target));
-    idleTimers.set(target, window.setTimeout(() => delete target.dataset.scrolling, SCROLLBAR_IDLE));
-  };
-  document.addEventListener('scroll', onScroll, true);
-
   const right = document.createElement('aside');
   right.className = 'desktop-sidebar sidebar-right';
   right.setAttribute('aria-label', '右侧边栏');
   right.hidden = true;
   const header = document.createElement('header');
   header.className = 'sidebar-tabs';
+  header.setAttribute('data-wc-scrollbar-hidden', '');
   header.setAttribute('role', 'tablist');
   header.setAttribute('aria-label', '侧栏标签页');
   const content = document.createElement('div');
@@ -507,7 +496,6 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
       offActive();
       for (const timer of fallbackTimers.values()) clearTimeout(timer);
       fallbackTimers.clear();
-      document.removeEventListener('scroll', onScroll, true);
       for (const tab of tabs.values()) {
         for (const variant of tab.variants.values()) if (variant.content) disposeContent(variant.content);
       }

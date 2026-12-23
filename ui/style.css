@@ -1,5 +1,22 @@
 html, body, #root { margin: 0; width: 100%; height: 100%; }
 body { background: var(--wc-background); color: var(--wc-foreground); font-family: var(--wc-font); }
+/* One scrollbar for every pane: a quiet thumb that stays out of sight until its scroller is hovered or moving. */
+:is(#root, .corner) ::-webkit-scrollbar { width: 10px; height: 12px; }
+:is(#root, .corner) ::-webkit-scrollbar-track, :is(#root, .corner) ::-webkit-scrollbar-corner { background: transparent; }
+:is(#root, .corner) ::-webkit-scrollbar-thumb { background: transparent; }
+:is(#root, .corner) :where(.desktop-main, .sidebar-right, .installs, .prompt-dialog, .notifications):hover ::-webkit-scrollbar-thumb,
+:is(#root, .corner) [data-scrolling]::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--wc-foreground) 20%, transparent); }
+:is(#root, .corner) ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--wc-foreground) 40%, transparent); }
+:is(#root, .corner) ::-webkit-scrollbar-thumb:active { background: color-mix(in srgb, var(--wc-foreground) 50%, transparent); }
+:is(#root, .corner) ::-webkit-scrollbar-button { display: none; }
+/* A scroller sized without a bar hides its native one through this attribute; the bar's look stays Core's. */
+:is(#root, .corner) [data-wc-scrollbar-hidden]::-webkit-scrollbar { display: none; }
+/* A surface that overlays its own scroller, such as the terminal, gets the same thumb from these hooks. */
+#root [data-wc-scrollbar] { position: absolute; top: 0; right: 0; bottom: 0; width: 10px; z-index: 8; opacity: 0; pointer-events: none; transition: opacity 800ms linear; }
+#root [data-wc-scrollbar].scrolling, #root [data-wc-scrollbar].dragging { opacity: 1; pointer-events: auto; transition: opacity 100ms linear; }
+#root [data-wc-scrollbar-thumb] { position: absolute; top: 0; left: 0; right: 0; background: color-mix(in srgb, var(--wc-foreground) 20%, transparent); cursor: default; }
+#root [data-wc-scrollbar-thumb]:hover { background: color-mix(in srgb, var(--wc-foreground) 40%, transparent); }
+#root [data-wc-scrollbar-thumb]:active { background: color-mix(in srgb, var(--wc-foreground) 50%, transparent); }
 @scope (#root) to ([data-plugin-scope]) {
   button, input { font-family: inherit; }
 }
@@ -58,9 +75,8 @@ body { background: var(--wc-background); color: var(--wc-foreground); font-famil
   padding: var(--wc-workspace-row-gap) 6px 0 calc(var(--wc-workspace-inset) + var(--wc-workspace-icon-width) + var(--wc-workspace-name-gap));
   color: var(--wc-muted); font-size: 10px; font-weight: 500; line-height: 14px;
 }
-.workspaces { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 10px; -webkit-app-region: no-drag; }
 /* A bar here would narrow the rows; the list still scrolls by wheel. */
-.workspaces::-webkit-scrollbar { display: none; }
+.workspaces { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 10px; -webkit-app-region: no-drag; }
 .workspace { display: flex; align-items: center; height: 22px; margin: 0 var(--wc-workspace-pill-inset); padding: 0 var(--wc-workspace-inset); font-size: 12px; cursor: pointer; border-radius: 6px; }
 /* Every row carries the pill's inset and radius, so choosing one moves none of its content. */
 .workspace.selected { background: color-mix(in srgb, var(--wc-white) 12%, transparent); }
@@ -107,23 +123,14 @@ body { background: var(--wc-background); color: var(--wc-foreground); font-famil
 .workspace-group:has(.workspace-group-rows[hidden]) .chevron { transform: rotate(-90deg); }
 .sidebar-content { flex: 1; min-height: 0; }
 .sidebar-panel { height: 100%; min-width: 0; overflow: hidden; }
-/* A bar in the tab strip would take its height out of the tabs, so the strip scrolls with no bar of its own. */
-.sidebar-tabs::-webkit-scrollbar { display: none; }
-.sidebar-right .sidebar-content ::-webkit-scrollbar { width: 10px; height: 12px; }
-.sidebar-right .sidebar-content ::-webkit-scrollbar-track, .sidebar-right .sidebar-content ::-webkit-scrollbar-corner { background: transparent; }
-.sidebar-right .sidebar-content ::-webkit-scrollbar-thumb { background: transparent; }
-.sidebar-right:hover .sidebar-content ::-webkit-scrollbar-thumb,
-.sidebar-right .sidebar-content [data-scrolling]::-webkit-scrollbar-thumb { background: #79797966; }
-.sidebar-right .sidebar-content ::-webkit-scrollbar-thumb:hover { background: #646464b3; }
-.sidebar-right .sidebar-content ::-webkit-scrollbar-thumb:active { background: #bfbfbf66; }
-.sidebar-right .sidebar-content ::-webkit-scrollbar-button { display: none; }
 /* A 4px grab strip that costs no width: the negative margins spend it on the panes, which meet on one line. The
    z-index lifts the indicator over them, which a flex item takes without leaving flow. */
 .sidebar-divider { z-index: 1; flex: 0 0 4px; margin: 0 -2px; display: flex; justify-content: center; cursor: col-resize; touch-action: none; }
 .sidebar-divider::before { content: ''; align-self: stretch; width: 2px; margin: 12px 0; border-radius: 2px; }
 .sidebar-divider:hover::before, .sidebar-divider:focus-visible::before { background: var(--wc-accent); }
 .sidebar-divider:focus-visible { outline: none; }
-/* The tab bar keeps a hairline under every tab, so the active tab's hairline reads as one divider. */
+/* The tab bar keeps a hairline under every tab, so the active tab's hairline reads as one divider; it scrolls with no
+   bar of its own, which would take its height out of the tabs. */
 .sidebar-tabs { display: flex; flex-shrink: 0; min-height: 32px; padding-right: 72px; overflow-x: auto; background: var(--wc-background); font-size: 12px; box-shadow: inset 0 -1px 0 var(--wc-border); }
 .sidebar-tab { position: relative; display: flex; align-items: center; flex-shrink: 0; max-width: 220px; }
 .sidebar-tab:has([aria-selected=true]) { background: var(--wc-background); border-radius: 8px 8px 0 0; }

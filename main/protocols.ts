@@ -8,12 +8,22 @@ import type { FontConfig } from './wangcai.api';
 // A previewed page is made of inline scripts and remote assets, which the renderer's CSP forbids; serving it
 // from its own scheme gives it a policy of its own, and the sandboxed frame keeps the page off the shell.
 const PREVIEW_CSP = "default-src 'none'; script-src 'unsafe-inline' http: https:; style-src 'unsafe-inline' http: https: data:; img-src http: https: data: blob:; font-src http: https: data:; connect-src http: https: data:; media-src http: https: data: blob:; frame-src http: https: data: blob:; base-uri 'none'";
+// The frame is its own document, so Core writes its scrollbar rules there as well as into the shell.
+const previewScrollbar = (foreground: string) => `html::-webkit-scrollbar, html *::-webkit-scrollbar { width: 10px; height: 12px; }
+html::-webkit-scrollbar-track, html *::-webkit-scrollbar-track, html::-webkit-scrollbar-corner, html *::-webkit-scrollbar-corner { background: transparent; }
+html::-webkit-scrollbar-thumb, html *::-webkit-scrollbar-thumb { background: transparent; }
+html:hover::-webkit-scrollbar-thumb, html:hover *::-webkit-scrollbar-thumb,
+html[data-scrolling]::-webkit-scrollbar-thumb, html[data-scrolling] *::-webkit-scrollbar-thumb { background: color-mix(in srgb, ${foreground} 20%, transparent); }
+html::-webkit-scrollbar-thumb:hover, html *::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, ${foreground} 40%, transparent); }
+html::-webkit-scrollbar-thumb:active, html *::-webkit-scrollbar-thumb:active { background: color-mix(in srgb, ${foreground} 50%, transparent); }
+html::-webkit-scrollbar-button, html *::-webkit-scrollbar-button { display: none; }`;
 // Writing the page into this document, rather than setting innerHTML, is what runs its scripts. The base font
 // keeps an unstyled page readable next to the editor that the same file shows in source form; document.open()
 // discards the document, so the style goes in afterwards and sits first, where the page's own rules override it.
-const previewDocument = ({ family = uiFont, size = 13, lineHeight = 1.6 }: FontConfig = {}) => {
+const previewDocument = ({ family = uiFont, size = 13, lineHeight = 1.6 }: FontConfig = {}, foreground = '#808080') => {
   // A font family is serialized inside a script element, where a closing tag would end the script.
   const fontStyle = JSON.stringify({ fontFamily: family, fontSize: `${size}px`, lineHeight: String(lineHeight) }).replaceAll('<', '\\u003c');
+  const scrollbarStyle = JSON.stringify(previewScrollbar(foreground)).replaceAll('<', '\\u003c');
   return `<!doctype html><meta charset="utf-8"><script>(() => {
     const follow = (click) => {
       const node = click.composedPath().find((item) => item && /^(a|area)$/i.test(item.tagName ?? ''));
@@ -41,7 +51,10 @@ const previewDocument = ({ family = uiFont, size = 13, lineHeight = 1.6 }: FontC
       const base = document.createElement('style');
       base.textContent = 'html {}';
       document.head.prepend(base);
-      if (base.sheet) Object.assign(base.sheet.cssRules[0].style, ${fontStyle});
+      if (base.sheet) {
+        Object.assign(base.sheet.cssRules[0].style, ${fontStyle});
+        base.textContent = base.sheet.cssRules[0].cssText + '\\n' + ${scrollbarStyle};
+      }
     });
   })();</script>`;
 };
@@ -89,7 +102,7 @@ export function registerCoreProtocol(host: Pick<CoreHost, 'protocol' | 'fetch'>,
   });
 }
 
-export function registerProtocols(host: Pick<CoreHost, 'protocol' | 'fetch' | 'openExternal'>, directoryOf: (id: string) => Promise<string | undefined>, font?: FontConfig) {
+export function registerProtocols(host: Pick<CoreHost, 'protocol' | 'fetch' | 'openExternal'>, directoryOf: (id: string) => Promise<string | undefined>, font?: FontConfig, foreground?: () => string) {
   // Serves a loaded plugin's files to the renderer; the directories exist once loading is done.
   host.protocol.handle(pluginScheme, async (request) => {
     const url = new URL(request.url);
@@ -110,7 +123,7 @@ export function registerProtocols(host: Pick<CoreHost, 'protocol' | 'fetch' | 'o
   });
   host.protocol.handle(previewScheme, async (request) => {
     if (request.url === previewUrl) {
-      return new Response(previewDocument(font), { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': PREVIEW_CSP } });
+      return new Response(previewDocument(font, foreground?.()), { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': PREVIEW_CSP } });
     }
     const target = externalTarget(request.url);
     if (!target) return new Response('Not found', { status: 404 });

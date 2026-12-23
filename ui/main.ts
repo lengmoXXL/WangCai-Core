@@ -9,6 +9,7 @@ import { sidebarDividers } from './layout';
 import { notifications } from './notify';
 import { disposeSafely, mountPlugin } from './plugins';
 import { prompts } from './prompt';
+import { trackScrollbars } from './scroll';
 import { sidebarTabs } from './tabs';
 import { workspaceSidebar } from './workspace-sidebar';
 import { windowTopic } from '../main/topics';
@@ -32,6 +33,7 @@ async function start() {
   disposers.push(() => window.removeEventListener('focus', reportFocus));
   // A window that opens already focused held focus before this listener existed.
   if (document.hasFocus()) reportFocus();
+  disposers.push(trackScrollbars());
   if (pinned) {
     root.classList.add('detached-window');
     const titlebar = document.createElement('div');
