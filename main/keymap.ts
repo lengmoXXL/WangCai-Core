@@ -53,6 +53,8 @@ export interface KeyContext {
   toggleMain(): void;
   /** Triggers the right sidebar button of the calling window. */
   toggleSidebar(): void;
+  /** Closes the calling window. */
+  closeWindow(): void;
 }
 
 /** What one command reports: how it ended, and what it wrote, decoded as UTF-8. */

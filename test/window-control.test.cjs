@@ -17,6 +17,7 @@ const writeInit = (home) => writeFileSync(join(home, '.config/wangcai/init.ts'),
     '<leader>wm': { desc: '填满', global: true, command: 'fill' },
     '<leader>wtw': { desc: '切换主区域', global: true, command: 'toggleMain' },
     '<leader>wtt': { desc: '切换右侧栏', global: true, command: 'toggleSidebar' },
+    '<leader>wx': { desc: '关闭当前窗口', global: true, command: 'close' },
     '<leader>wp': { desc: '普通窗口', global: true, command: 'plain' },
   },
   commands: {
@@ -28,12 +29,13 @@ const writeInit = (home) => writeFileSync(join(home, '.config/wangcai/init.ts'),
     fill: ({ moveWindow }) => moveWindow('fill'),
     toggleMain: ({ toggleMain }) => toggleMain(),
     toggleSidebar: ({ toggleSidebar }) => toggleSidebar(),
+    close: ({ closeWindow }) => closeWindow(),
     plain: ({ createWindow }) => createWindow({ title: '普通' }),
   },
 };
 `);
 
-test('init.ts creates positioned child windows, moves them and triggers both pane toggles', { timeout: 180000 }, () => withHome('wangcai-window-control', lists, async ({ home, open }) => {
+test('init.ts creates, moves and closes child windows and triggers both pane toggles', { timeout: 180000 }, () => withHome('wangcai-window-control', lists, async ({ home, open }) => {
   writeInit(home);
   const { desktop, page, close } = await open();
   const errors = watch(page);
@@ -94,6 +96,10 @@ test('init.ts creates positioned child windows, moves them and triggers both pan
       });
       return bounds && JSON.stringify(bounds.bounds) === JSON.stringify(bounds.workArea);
     });
+    await press(detached, 'Control+Space', 'w', 'x');
+    await until(async () => await desktop.evaluate(({ BrowserWindow }) =>
+      !BrowserWindow.getAllWindows().some((win) => win.webContents.getURL().includes('?detached=w1'))));
+    assert.equal(await page.locator('.desktop-main').isVisible(), true, 'closing a child window leaves the main window open');
 
     await press(page, 'Control+Space', 'w', 't', 'w');
     await page.locator('.desktop-main').waitFor({ state: 'hidden' });
@@ -122,4 +128,14 @@ test('init.ts creates positioned child windows, moves them and triggers both pan
   } finally {
     await close().catch(() => {});
   }
+}));
+
+test('init.ts closes the main window with the configured key', { timeout: 180000 }, () => withHome('wangcai-window-close-main', lists, async ({ home, open }) => {
+  writeInit(home);
+  const { page } = await open();
+  const errors = watch(page);
+  await page.locator('.workspace[data-workspace="w1"]').waitFor();
+  await press(page, 'Control+Space', 'w', 'x').catch(() => {});
+  await until(() => page.isClosed());
+  assert.deepEqual(errors, []);
 }));

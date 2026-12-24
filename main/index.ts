@@ -433,6 +433,7 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     moveWindow: async (position, options) => moveWindowFor(windowScope.getStore()?.window ?? focusedWindow, { ...options, position }),
     toggleMain: () => toggleMain(windowScope.getStore()?.window ?? focusedWindow),
     toggleSidebar: () => toggleSidebar(windowScope.getStore()?.window ?? focusedWindow),
+    closeWindow: () => closeWindowById(windowScope.getStore()?.window ?? focusedWindow),
   }, defaultKeys);
   const methods: Record<string, (window: string, ...args: any[]) => unknown> = {
     publish: (window, event: string, data?: unknown, channel?: unknown) => publishFrom(window, event, data, channel === 'window' ? 'window' : 'global'),

@@ -23,7 +23,7 @@
 `core:focus-right`、`core:focus-sidebar`、`core:toggle-main`（收起主区域）和 `core:toggle-sidebar`（收起右侧边栏）。
 
 `{ command }` 与 `{ run }` 的处理函数接收以下参数：
-`{ args, profile, publish, request, send, open, notify, machine, exec, input, pick, workspaces, createWindow, moveWindow, toggleMain, toggleSidebar }`。
+`{ args, profile, publish, request, send, open, notify, machine, exec, input, pick, workspaces, createWindow, moveWindow, toggleMain, toggleSidebar, closeWindow }`。
 其中：
 
 - `args`：绑定中写的参数。
@@ -48,6 +48,7 @@
 - `createWindow({ workspaceId?, title?, position? })` 创建子窗口并返回窗口 id。`position` 可以是 `left`、`right`、`fill`、`center`（居中默认大小），缺省 `center`；提供 `workspaceId` 时窗口固定显示该工作区，否则打开完整窗口。
 - `moveWindow(position, { workspaceId?, windowId? })` 将子窗口移到 `left`、`right`、`fill` 或 `center`；未指定目标时，移动执行该次绑定的子窗口。
 - `toggleMain()` 和 `toggleSidebar()` 分别触发窗口右上角的主区域收起按钮与右侧边栏按钮。
+- `closeWindow()` 关闭执行该次绑定的当前窗口。
 
 `desc` 是按下前缀后显示在右下角的文字。写成数组时，每个元素对应一行按键提示并从当前按键向前回溯：末项描述
 当前按键，前面的项命名其前缀（`<leader>gs` 写 `['git', '状态']` 时，`<leader>g` 显示为 git）；同一前缀下每条按键
