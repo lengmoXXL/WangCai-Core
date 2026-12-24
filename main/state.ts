@@ -25,6 +25,7 @@ export function stateOf(storage: string) {
   }
   return {
     tabs: file<TabRecord[]>('tabs.json', () => []),
+    selectedTabs: file<Record<string, string>>('selected-tabs.json', () => ({})),
     groups: file<WorkspaceGroup[]>('groups.json', () => []),
     theme: file('theme.json', () => ''),
   };

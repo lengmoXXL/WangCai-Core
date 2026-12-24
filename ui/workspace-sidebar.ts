@@ -21,8 +21,8 @@ type WorkspaceGit = { branch: string; ahead: number; behind: number; dirty: bool
 
 /** What the list asks of the tab strip, which is the one that holds every tab. */
 interface WorkspaceTabs {
-  /** The content of workspaces not among these ids is closed; a shared tab goes only when its last workspace does. */
-  closeGone(ids: string[]): void;
+  /** Releases tab content for workspaces absent from `contentIds`; only workspaces absent from `liveIds` are forgotten, so a detached workspace keeps its saved selection. */
+  closeGone(contentIds: string[], liveIds: string[]): void;
   settle(id: string | undefined): void;
   /** The provider has selected this workspace, so its plugins can open their default content for it. */
   ready(id: string): void;
@@ -312,7 +312,7 @@ export async function workspaceSidebar(options: {
     for (const id of presentIds) closedWorkspaces.delete(id);
     if (reported !== undefined && closedWorkspaces.has(reported)) reported = undefined;
     const contentIds = rows.filter(selectable).map((row) => row.id);
-    tabs.closeGone(contentIds);
+    tabs.closeGone(contentIds, ids);
     const reportedWorkspace = workspaceOf(reported);
     const activeWorkspace = workspaceOf(active);
     const front = reportedWorkspace && selectable(reportedWorkspace.row) ? reportedWorkspace

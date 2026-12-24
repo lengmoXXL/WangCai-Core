@@ -457,6 +457,15 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     },
     tabs: () => state.tabs.read(),
     'save-tabs': (_window, records) => state.tabs.write(records),
+    'selected-tabs': () => state.selectedTabs.read(),
+    'save-selected-tab': (_window, workspaceId: unknown, plugin: unknown) => {
+      if (typeof workspaceId !== 'string' || !workspaceId) return;
+      const selected = state.selectedTabs.read();
+      if (typeof plugin === 'string' && plugin) selected[workspaceId] = plugin;
+      else delete selected[workspaceId];
+      state.selectedTabs.write(selected);
+      deliver('selected-tabs', selected);
+    },
     groups: () => state.groups.read(),
     'save-groups': (_window, groups) => state.groups.write(groups),
     open: (_window, url: string) => host.openExternal(url),

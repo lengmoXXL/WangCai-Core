@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { until, withWindow } = require('@lengmoxxl/wangcai-testkit');
-const { inFront, keysIn, mockWorkspace, mockWorkspaceRow, openView, plugin, untilTabs, viewPlugin, workspacePage, workspaces } = require('./core-ui.cjs');
+const { until, withHome, withWindow } = require('@lengmoxxl/wangcai-testkit');
+const { inFront, keysIn, mockWorkspace, mockWorkspaceRow, openView, plugin, untilTabs, viewPlugin, watch, workspacePage, workspaces } = require('./core-ui.cjs');
 
 test('every registered plugin has one permanent tab shared by all workspaces', { timeout: 180000 }, () => {
   const view = (id, title) => plugin(id, { 'ui.js': `
@@ -113,6 +113,37 @@ export function open({ host }) {
       sameTabs: true, sameButtons: true, names: ['一', '二'], selected: ['true', 'false'],
     }, 'changing w1 selection does not move the second workspace');
     assert.deepEqual(errors, []);
+  });
+});
+
+test('the sidebar tab selected in each workspace survives a restart', { timeout: 180000 }, () => {
+  const lists = {
+    workspaces: [mockWorkspace({ rows: ['w1', 'w2'].map(mockWorkspaceRow) })],
+    tabs: [viewPlugin('one', '一'), viewPlugin('two', '二')],
+  };
+  return withHome('wangcai-tab-selection-restart', lists, async ({ open }) => {
+    let { page, close } = await open();
+    const errors = watch(page);
+    const selected = (name) => page.getByRole('tab', { name, exact: true }).getAttribute('aria-selected');
+    await inFront(page, 'w1');
+    await untilTabs(page, ['一', '二']);
+    await openView(page, '二');
+    await until(async () => (await selected('二')) === 'true');
+    await until(async () => (await page.evaluate(() => window.wangcai.call('selected-tabs'))).w1 === 'two');
+    await close();
+
+    ({ page, close } = await open());
+    watch(page, errors);
+    await inFront(page, 'w1');
+    await untilTabs(page, ['一', '二']);
+    await until(async () => (await selected('二')) === 'true');
+    assert.equal(await page.locator('.sidebar-panel[data-plugin=two]:visible').count(), 1, 'the saved tab is the one shown');
+    await page.locator('.workspace[data-workspace=w2]').click();
+    await inFront(page, 'w2');
+    await until(async () => (await selected('一')) === 'true');
+    assert.equal(await page.locator('.sidebar-panel[data-plugin=one]:visible').count(), 1, 'a workspace without a saved tab still starts on its first tab');
+    assert.deepEqual(errors, []);
+    await close();
   });
 });
 
