@@ -110,17 +110,9 @@ async function start() {
       if (page) handKeysTo(page);
     }
   };
-  const toggleMain = () => { if (!mainToggle.disabled) setMainCollapsed(!mainCollapsed); };
+  const toggleMain = () => setMainCollapsed(!mainCollapsed);
   mainToggle.onclick = toggleMain;
   root.insertBefore(mainToggle, root.querySelector('.sidebar-toggle'));
-  const syncMainToggle = () => { mainToggle.disabled = pinned !== undefined && tabStrip.element.hidden; };
-  const tabObserver = new MutationObserver(() => {
-    syncMainToggle();
-    if (pinned !== undefined && mainCollapsed && tabStrip.element.hidden) setMainCollapsed(false);
-  });
-  tabObserver.observe(tabStrip.element, { attributes: true, attributeFilter: ['hidden'] });
-  disposers.push(() => tabObserver.disconnect());
-  syncMainToggle();
   // The order here matches the window. Skip panes that have no page to focus.
   const panes = [
     ...(pinned === undefined ? [{ element: workspaceColumn.element, takes: () => true, take: workspaceColumn.takeKeys }] : []),

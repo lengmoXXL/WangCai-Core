@@ -198,13 +198,17 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     else drawTabs();
   });
   const toggleSidebar = () => {
+    const hadKeys = right.contains(document.activeElement);
     collapsed = !right.hidden;
     setSidebarHidden(collapsed);
     // Showing a hidden sidebar mounts the displayed tab and hands it the keys without selecting it, which would overwrite
     // a saved choice whose plugin is still unavailable.
     const displayed = displayedOf(active);
     if (!right.hidden && displayed) showTab(displayed);
-    else takeKeys();
+    else {
+      takeKeys();
+      if (right.hidden && hadKeys && mainPage() === undefined) toggle.focus();
+    }
   };
   toggle.onclick = toggleSidebar;
 

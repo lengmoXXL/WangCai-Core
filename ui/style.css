@@ -157,9 +157,8 @@ body { background: var(--wc-background); color: var(--wc-foreground); font-famil
 .view-menu button span { margin-left: auto; color: var(--wc-muted); font-size: 11px; }
 .view-menu button:disabled { color: var(--wc-muted); cursor: default; }
 .view-menu .menu-empty { margin: 0; padding: 7px 10px; color: var(--wc-muted); font-size: 12px; }
-.view-menu button:hover:not(:disabled), .sidebar-toggle:hover:not(:disabled) { background: var(--wc-overlay); }
+.view-menu button:hover:not(:disabled), .sidebar-toggle:hover { background: var(--wc-overlay); }
 .view-menu button:focus-visible, .sidebar-toggle:focus-visible { outline: 2px solid var(--wc-accent); }
-.sidebar-toggle:disabled { opacity: .45; cursor: default; }
 
 /* A dialog sits in the middle of the window: a right-click leaves no room beside the row, and an ask belongs to no row. */
 .rename-scrim, .prompt-scrim { display: flex; align-items: center; justify-content: center; }

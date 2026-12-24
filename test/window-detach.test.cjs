@@ -263,7 +263,7 @@ test('a detached window collapses its main pane into the tab sidebar', { timeout
       assert.equal(await detached.locator('.desktop-titlebar').evaluate((element) => getComputedStyle(element).backgroundColor), background, 'the detached titlebar shares the window background');
       assert.equal(await detached.locator('.sidebar-tabs').evaluate((element) => getComputedStyle(element).backgroundColor), background, 'the detached tab strip shares the window background');
       const mainToggle = detached.getByRole('button', { name: '切换 terminal-agent' });
-      await until(async () => !(await mainToggle.isDisabled()));
+      await detached.locator('.sidebar-right').waitFor({ state: 'visible' });
       await mainToggle.click();
       await detached.locator('.desktop-main').waitFor({ state: 'hidden' });
       assert.equal(await detached.locator('.sidebar-left').isVisible(), false);
@@ -277,9 +277,11 @@ test('a detached window collapses its main pane into the tab sidebar', { timeout
       await mainToggle.click();
       await detached.locator('.desktop-main').waitFor({ state: 'hidden' });
       await detached.getByRole('button', { name: '切换右侧栏' }).click();
+      await detached.locator('.sidebar-right').waitFor({ state: 'hidden' });
+      assert.equal(await detached.locator('.desktop-main').isVisible(), false, 'both the main pane and tab sidebar can be collapsed');
+      await mainToggle.click();
       await detached.locator('.desktop-main').waitFor({ state: 'visible' });
-      assert.equal(await detached.locator('.sidebar-right').isVisible(), false);
-      assert.equal(await mainToggle.isDisabled(), true);
+      assert.equal(await mainToggle.getAttribute('aria-expanded'), 'true');
       assert.deepEqual(errors, []);
     } finally {
       await close().catch(() => {});
