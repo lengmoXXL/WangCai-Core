@@ -53,7 +53,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     }
     return selected;
   };
-  const selectedByWorkspace = parseSelected(await call<Record<string, unknown>>('selected-tabs'));
+  let selectedByWorkspace = parseSelected(await call<Record<string, unknown>>('selected-tabs'));
   const setSelected = (workspaceId: string, plugin: string | undefined) => {
     if (selectedByWorkspace.get(workspaceId) === plugin) return;
     if (plugin === undefined) selectedByWorkspace.delete(workspaceId);
@@ -79,9 +79,9 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
   const records = new Map<string, TabRecord>();
   const pluginOrder: string[] = [];
   let dragging: string | undefined;
-  let knownWorkspaces = new Set<string>();
-  let liveKnown = new Set<string>();
-  let workspacesKnown = false;
+  let servedIds = new Set<string>();
+  let liveWorkspaceIds = new Set<string>();
+  let hasWorkspaceList = false;
   // Open attempts and their retries are tracked per plugin and workspace.
   const scopeKey = (plugin: string, workspaceId: string) => JSON.stringify([plugin, workspaceId]);
   for (const record of await call<TabRecord[]>('tabs')) {
@@ -190,8 +190,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     const next = parseSelected(value);
     const before = selectedOf(active);
     if (next.size === selectedByWorkspace.size && [...next].every(([id, plugin]) => selectedByWorkspace.get(id) === plugin)) return;
-    selectedByWorkspace.clear();
-    for (const [id, plugin] of next) selectedByWorkspace.set(id, plugin);
+    selectedByWorkspace = next;
     if (active === undefined || selectedOf(active) === before) return;
     const displayed = displayedOf(active);
     if (displayed) showTab(displayed, true);
@@ -235,12 +234,11 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     disposeContent(content);
     variant.scopeRoot.remove();
     tab.variants.delete(variant.workspaceId);
-    const key = scopeKey(tab.plugin, variant.workspaceId);
-    attempted.delete(key);
-    opening.delete(key);
-    replay.delete(key);
-    focusWhenOpen.delete(key);
     if (!tab.variants.size) removeTab(tab);
+  };
+  const clearFallback = (id: string) => {
+    clearTimeout(fallbackTimers.get(id));
+    fallbackTimers.delete(id);
   };
   const updateRecord = (plugin: string, id: string) => {
     const existing = records.get(plugin);
@@ -258,7 +256,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
       discard(options);
       return;
     }
-    if (workspacesKnown && !knownWorkspaces.has(workspaceId)) {
+    if (hasWorkspaceList && !servedIds.has(workspaceId)) {
       discard(options);
       return;
     }
@@ -283,8 +281,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
       tab!.button.title = options.tooltip ?? options.title;
       if (focus) {
         focusWhenOpen.delete(key);
-        if (workspaceId === active) select(plugin);
-        else setSelected(workspaceId, plugin);
+        select(plugin, false, workspaceId);
       } else if (!automatic) select(plugin, false, workspaceId);
       return;
     }
@@ -375,7 +372,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     }
     if (attempted.has(key) && !focus) return;
     if (focus) attempted.delete(key);
-    if (workspacesKnown && !knownWorkspaces.has(workspaceId)) return;
+    if (hasWorkspaceList && !servedIds.has(workspaceId)) return;
     const token = Symbol();
     attempted.set(key, token);
     opening.set(key, token);
@@ -416,8 +413,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
   const scheduleEnsure = (id: string) => {
     if (!plugins.size) return;
     if ([...plugins.values()].every((source) => source.seen.has(id))) {
-      clearTimeout(fallbackTimers.get(id));
-      fallbackTimers.delete(id);
+      clearFallback(id);
       ensure(id);
       return;
     }
@@ -430,15 +426,14 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
   };
   const offActive = window.wangcai.subscribe('workspace:active', (value) => {
     const id = (value as { workspaceId?: unknown } | null)?.workspaceId;
-    if (typeof id !== 'string' || (workspacesKnown && !knownWorkspaces.has(id))) return;
+    if (typeof id !== 'string' || (hasWorkspaceList && !servedIds.has(id))) return;
     // A fresh report can make a plugin that declined earlier able to open now.
     for (const source of plugins.values()) {
       source.seen.add(id);
       attempted.delete(scopeKey(source.id, id));
     }
     if (id !== active || confirmed !== id) return;
-    clearTimeout(fallbackTimers.get(id));
-    fallbackTimers.delete(id);
+    clearFallback(id);
     // Plugin listeners on the same event update their own front before the tab opens.
     queueMicrotask(() => { if (active === id && confirmed === id) ensure(id); });
   });
@@ -476,11 +471,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
       replay.delete(key);
       focusWhenOpen.delete(key);
     }
-    const timer = fallbackTimers.get(id);
-    if (timer !== undefined) {
-      clearTimeout(timer);
-      fallbackTimers.delete(id);
-    }
+    clearFallback(id);
   };
   // Content whose workspace this window no longer serves is released; only workspaces absent from the live list are gone.
   const closeGoneTabs = (contentIds: string[], liveIds: string[]) => {
@@ -489,8 +480,8 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     let changed = false;
     const released = new Set<string>();
     const gone = new Set<string>();
-    for (const id of liveKnown) if (!live.has(id)) gone.add(id);
-    for (const id of knownWorkspaces) {
+    for (const id of liveWorkspaceIds) if (!live.has(id)) gone.add(id);
+    for (const id of servedIds) {
       if (present.has(id)) continue;
       if (live.has(id)) released.add(id);
       else gone.add(id);
@@ -506,9 +497,9 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     }
     for (const id of released) forgetWorkspace(id, false);
     for (const id of gone) forgetWorkspace(id, true);
-    knownWorkspaces = present;
-    liveKnown = live;
-    workspacesKnown = true;
+    servedIds = present;
+    liveWorkspaceIds = live;
+    hasWorkspaceList = true;
     if (changed) save();
   };
 
@@ -532,16 +523,10 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
         select(plugin);
         return true;
       }
-      if (source) {
-        if (tabs.has(plugin)) select(plugin);
-        openMissing(source, active, { focus: true });
-        return true;
-      }
-      if (tabs.has(plugin)) {
-        select(plugin);
-        return true;
-      }
-      return false;
+      if (!source && !tabs.has(plugin)) return false;
+      if (tabs.has(plugin)) select(plugin);
+      if (source) openMissing(source, active, { focus: true });
+      return true;
     },
     dispose() {
       offActive();

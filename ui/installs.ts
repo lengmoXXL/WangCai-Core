@@ -1,9 +1,10 @@
+import type { Dispose } from '@lengmoxxl/sdk/channel';
 import { coreId, installStatusesTopic, pluginPageTopic, stageNames, type InstallStage, type InstallStatus } from '@lengmoxxl/sdk/bridge';
 import { call } from './bridge';
 
 /** The plugin page: a card over the window, the Core the shell installs itself, one row per plugin init.ts
  * lists, and what to do about either. */
-export function installsPage() {
+export function installsPage(disposers: Dispose[]) {
   const install = (ids: string[]) => { void call('install', ids); };
   const element = document.createElement('section');
   element.className = 'installs';
@@ -80,8 +81,8 @@ export function installsPage() {
     statuses = next;
     draw();
   };
-  window.wangcai.subscribe(pluginPageTopic, () => { element.hidden = false; });
-  window.wangcai.subscribe(installStatusesTopic, (next) => update(next as InstallStatus[]));
+  disposers.push(window.wangcai.subscribe(pluginPageTopic, () => { element.hidden = false; }));
+  disposers.push(window.wangcai.subscribe(installStatusesTopic, (next) => update(next as InstallStatus[])));
   void call<InstallStatus[]>('statuses').then(update);
   return element;
 }

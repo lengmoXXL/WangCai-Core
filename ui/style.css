@@ -1,22 +1,27 @@
 html, body, #root { margin: 0; width: 100%; height: 100%; }
 body { background: var(--wc-background); color: var(--wc-foreground); font-family: var(--wc-font); }
+:root {
+  --wc-scrollbar-thumb: color-mix(in srgb, var(--wc-foreground) 20%, transparent);
+  --wc-scrollbar-thumb-hover: color-mix(in srgb, var(--wc-foreground) 40%, transparent);
+  --wc-scrollbar-thumb-active: color-mix(in srgb, var(--wc-foreground) 50%, transparent);
+}
 /* One scrollbar for every pane: a quiet thumb that stays out of sight until its scroller moves. */
 :is(#root, .corner) ::-webkit-scrollbar { width: 10px; height: 10px; }
 :is(#root, .corner) ::-webkit-scrollbar-track, :is(#root, .corner) ::-webkit-scrollbar-corner { background: transparent; }
 :is(#root, .corner) ::-webkit-scrollbar-thumb { background: transparent; }
-:is(#root, .corner) [data-scrolling]::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--wc-foreground) 20%, transparent); }
-:is(#root, .corner) [data-scrolling]::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--wc-foreground) 40%, transparent); }
+:is(#root, .corner) [data-scrolling]::-webkit-scrollbar-thumb { background: var(--wc-scrollbar-thumb); }
+:is(#root, .corner) [data-scrolling]::-webkit-scrollbar-thumb:hover { background: var(--wc-scrollbar-thumb-hover); }
 :is(#root, .corner) [data-scrolling]::-webkit-scrollbar-thumb:active,
-:is(#root, .corner) ::-webkit-scrollbar-thumb:active { background: color-mix(in srgb, var(--wc-foreground) 50%, transparent); }
+:is(#root, .corner) ::-webkit-scrollbar-thumb:active { background: var(--wc-scrollbar-thumb-active); }
 :is(#root, .corner) ::-webkit-scrollbar-button { display: none; }
 /* A scroller sized without a bar hides its native one through this attribute; the bar's look stays Core's. */
 :is(#root, .corner) [data-wc-scrollbar-hidden]::-webkit-scrollbar { display: none; }
 /* A surface that overlays its own scroller, such as the terminal, gets the same thumb from these hooks. */
 #root [data-wc-scrollbar] { position: absolute; top: 0; right: 0; bottom: 0; width: 10px; z-index: 8; opacity: 0; pointer-events: none; transition: opacity 800ms linear; }
 #root [data-wc-scrollbar].scrolling, #root [data-wc-scrollbar].dragging { opacity: 1; pointer-events: auto; transition: opacity 100ms linear; }
-#root [data-wc-scrollbar-thumb] { position: absolute; top: 0; left: 0; right: 0; background: color-mix(in srgb, var(--wc-foreground) 20%, transparent); cursor: default; }
-#root [data-wc-scrollbar-thumb]:hover { background: color-mix(in srgb, var(--wc-foreground) 40%, transparent); }
-#root [data-wc-scrollbar-thumb]:active { background: color-mix(in srgb, var(--wc-foreground) 50%, transparent); }
+#root [data-wc-scrollbar-thumb] { position: absolute; top: 0; left: 0; right: 0; background: var(--wc-scrollbar-thumb); cursor: default; }
+#root [data-wc-scrollbar-thumb]:hover { background: var(--wc-scrollbar-thumb-hover); }
+#root [data-wc-scrollbar-thumb]:active { background: var(--wc-scrollbar-thumb-active); }
 @scope (#root) to ([data-plugin-scope]) {
   button, input { font-family: inherit; }
 }
@@ -163,7 +168,8 @@ body { background: var(--wc-background); color: var(--wc-foreground); font-famil
 /* A dialog sits in the middle of the window: a right-click leaves no room beside the row, and an ask belongs to no row. */
 .rename-scrim, .prompt-scrim { display: flex; align-items: center; justify-content: center; }
 .rename-scrim[hidden], .prompt-scrim[hidden] { display: none; }
-.rename-dialog { display: flex; flex-direction: column; gap: 8px; width: 240px; padding: 10px; border: 1px solid var(--wc-border); border-radius: 5px; background: var(--wc-background); color: var(--wc-foreground); font-size: 12px; }
+.rename-dialog, .prompt-dialog { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--wc-border); border-radius: 5px; background: var(--wc-background); color: var(--wc-foreground); font-size: 12px; }
+.rename-dialog { width: 240px; }
 .rename-input, .prompt-input { padding: 5px 6px; border: 1px solid var(--wc-border); border-radius: 3px; background: var(--wc-surface); color: inherit; font-size: 12px; }
 .rename-input:focus-visible, .prompt-input:focus-visible { outline: 2px solid var(--wc-accent); outline-offset: -2px; }
 .rename-note { margin: 0; color: var(--wc-red); font-size: 11px; }
@@ -175,7 +181,7 @@ body { background: var(--wc-background); color: var(--wc-foreground); font-famil
 .rename-actions button:focus-visible { outline: 2px solid var(--wc-accent); }
 
 /* What a binding asks for: a field, and under it the list a pick filters as it is typed in. */
-.prompt-dialog { display: flex; flex-direction: column; gap: 8px; width: 320px; padding: 10px; border: 1px solid var(--wc-border); border-radius: 5px; background: var(--wc-background); color: var(--wc-foreground); font-size: 12px; }
+.prompt-dialog { width: 320px; }
 .prompt-title { margin: 0; color: var(--wc-muted); font-size: 11px; }
 .prompt-list { display: flex; flex-direction: column; max-height: 240px; overflow-y: auto; }
 .prompt-list[hidden] { display: none; }

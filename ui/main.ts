@@ -17,7 +17,7 @@ import type { KeymapPayload } from '../main/keymap';
 import type { FontConfig } from '../main/wangcai.api';
 import './style.css';
 
-const pinned = new URLSearchParams(location.search).get('detached') ?? undefined;
+const pinned = new URLSearchParams(location.search).get('detached') || undefined;
 
 const root = document.getElementById('root')!;
 const disposers: Dispose[] = [];
@@ -34,6 +34,7 @@ async function start() {
   // A window that opens already focused held focus before this listener existed.
   if (document.hasFocus()) reportFocus();
   disposers.push(trackScrollbars());
+  let titlebarStatus: HTMLElement | undefined;
   if (pinned) {
     root.classList.add('detached-window');
     const titlebar = document.createElement('div');
@@ -42,6 +43,7 @@ async function start() {
     status.className = 'desktop-titlebar-status';
     titlebar.append(status);
     document.body.prepend(titlebar);
+    titlebarStatus = status;
   }
   // Set the window's appearance before plugins load, so the install page is styled while they are still building.
   const { font = {}, ...profile } = await call<Profile & { font?: FontConfig }>('config');
@@ -62,13 +64,13 @@ async function start() {
   };
   disposers.push(window.wangcai.subscribe(fullscreenTopic, applyChrome));
   applyChrome(await call<boolean>('fullscreen'));
-  root.append(installsPage());
+  root.append(installsPage(disposers));
   const main = document.createElement('main');
   main.className = 'desktop-main';
   let mainCollapsed = false;
   const plugins = await call<PluginInfo[]>('plugins');
   if (!plugins.length) main.textContent = '未安装插件';
-  main.append(agentDownload());
+  main.append(agentDownload(disposers));
   // Notifications and shortcut hints share a column so neither covers the other.
   const corner = document.createElement('div');
   corner.className = 'corner';
@@ -77,16 +79,17 @@ async function start() {
   disposers.push(bindWindowKeys(await call<KeymapPayload>('keymap'), corner));
   disposers.push(prompts(root));
   // The tab strip only needs the workspace page when handing focus back to it.
+  let workspaceColumn: Awaited<ReturnType<typeof workspaceSidebar>>;
   const tabStrip = await sidebarTabs(root, () => mainCollapsed ? undefined : workspaceColumn.pageInFront());
   const providers = plugins.filter((plugin) => plugin.workspaces && !plugin.error).map((plugin) => plugin.id);
-  const workspaceColumn = await workspaceSidebar({
+  workspaceColumn = await workspaceSidebar({
     root,
     providers,
     tabs: tabStrip,
     closing: () => closing,
     disposers,
     pinned,
-    titlebar: pinned ? document.querySelector<HTMLElement>('.desktop-titlebar-status') ?? undefined : undefined,
+    titlebar: titlebarStatus,
   });
   workspaceColumn.element.hidden = pinned !== undefined;
   root.append(workspaceColumn.element, main, tabStrip.element);

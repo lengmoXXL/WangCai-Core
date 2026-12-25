@@ -264,7 +264,6 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     try {
       await openWindow({
         id: windowId, workspaceId, title,
-        path: workspaceId === undefined ? 'index.html' : `index.html?detached=${encodeURIComponent(workspaceId)}`,
         position,
         anchor: windowManager?.bounds(window),
         options: childWindowOptions,

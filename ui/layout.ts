@@ -56,6 +56,7 @@ export function sidebarDividers(root: HTMLElement, left: HTMLElement, right: HTM
     observer.observe(pane);
     observer.observe(opposite);
     disposers.push(() => observer.disconnect());
+    const direction = side === 'left' ? 1 : -1;
     let origin: number;
     let width: number;
     divider.onpointerdown = (event) => {
@@ -66,13 +67,13 @@ export function sidebarDividers(root: HTMLElement, left: HTMLElement, right: HTM
       divider.setPointerCapture(event.pointerId);
     };
     divider.onpointermove = (event) => {
-      if (divider.hasPointerCapture(event.pointerId)) resize(width + (event.clientX - origin) * (side === 'left' ? 1 : -1));
+      if (divider.hasPointerCapture(event.pointerId)) resize(width + (event.clientX - origin) * direction);
     };
     divider.onpointerup = (event) => { if (divider.hasPointerCapture(event.pointerId)) divider.releasePointerCapture(event.pointerId); };
     divider.onkeydown = (event) => {
       if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
       event.preventDefault();
-      resize(painted + (event.key === 'ArrowRight' ? 20 : -20) * (side === 'left' ? 1 : -1));
+      resize(painted + (event.key === 'ArrowRight' ? 20 : -20) * direction);
     };
     paint();
   }

@@ -70,6 +70,20 @@ export const createWindowManager = ({ host, background, dispatch, closed, before
     fullscreenStates.set(id, false);
   };
 
+  const releaseWindow = (id: string, contentId: number) => {
+    windows.delete(id);
+    windowIds.delete(contentId);
+    fullscreenStates.delete(id);
+    minSizes.delete(id);
+    pendingPlace.delete(id);
+  };
+
+  const windowOptions = () => ({
+    backgroundColor: background, titleBarStyle: 'hiddenInset',
+    show: !browser.unfocused, focusable: !browser.unfocused,
+    webPreferences: { preload: browser.preload },
+  });
+
   // A child window placed on half of a small screen must be allowed to be narrower than its own minimum.
   const applyBounds = (id: string, win: HostWindow, bounds: WindowBounds) => {
     const min = minSizes.get(id);
@@ -143,10 +157,8 @@ export const createWindowManager = ({ host, background, dispatch, closed, before
       minWidth: positioned ? Math.min(min.width, positioned.width) : min.width,
       minHeight: positioned ? Math.min(min.height, positioned.height) : min.height,
       parent,
-      backgroundColor: background,
-      title: request.title ? `旺财 — ${request.title}` : '旺财', titleBarStyle: 'hiddenInset',
-      show: !browser.unfocused, focusable: !browser.unfocused,
-      webPreferences: { preload: browser.preload },
+      ...windowOptions(),
+      title: request.title ? `旺财 — ${request.title}` : '旺财',
     });
     const contentId = detached.webContents.id;
     registerWindow(request.id, detached);
@@ -154,11 +166,7 @@ export const createWindowManager = ({ host, background, dispatch, closed, before
     detached.on('page-title-updated', (event) => event.preventDefault());
     if (browser.unfocused) detached.showInactive();
     detached.on('closed', () => {
-      windows.delete(request.id);
-      windowIds.delete(contentId);
-      fullscreenStates.delete(request.id);
-      minSizes.delete(request.id);
-      pendingPlace.delete(request.id);
+      releaseWindow(request.id, contentId);
       closed(request.id);
     });
     try {
@@ -190,9 +198,8 @@ export const createWindowManager = ({ host, background, dispatch, closed, before
       : { width: 1180, height: 780 };
     const win = new browser.BrowserWindow({
       ...bounds, minWidth: CHILD_SIZE.minWidth, minHeight: CHILD_SIZE.minHeight,
-      backgroundColor: background, title: '旺财', titleBarStyle: 'hiddenInset',
-      show: !browser.unfocused, focusable: !browser.unfocused,
-      webPreferences: { preload: browser.preload },
+      ...windowOptions(),
+      title: '旺财',
     });
     const contentId = win.webContents.id;
     registerWindow('main', win);
@@ -218,9 +225,7 @@ export const createWindowManager = ({ host, background, dispatch, closed, before
       }
     });
     win.on('closed', () => {
-      windows.delete('main');
-      windowIds.delete(contentId);
-      fullscreenStates.delete('main');
+      releaseWindow('main', contentId);
       closed('main');
     });
     browser.Menu.setApplicationMenu(browser.Menu.buildFromTemplate([

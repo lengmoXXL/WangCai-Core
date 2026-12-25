@@ -15,17 +15,12 @@ const RELEASES = 'https://github.com/lengmoXXL/WangCai/releases/download';
 // A download that stalls fails instead of holding the connect up for good; curl counts it in seconds.
 const DOWNLOAD_TIMEOUT = 30;
 const DOWNLOAD_ATTEMPTS = 2;
-const TARGETS: Record<string, string> = {
-  'Darwin x86_64': 'x86_64-apple-darwin',
-  'Darwin arm64': 'aarch64-apple-darwin',
-  'Linux x86_64': 'x86_64-unknown-linux-musl',
+const TARGETS: Record<string, Record<string, string>> = {
+  darwin: { x64: 'x86_64-apple-darwin', arm64: 'aarch64-apple-darwin' },
+  linux: { x64: 'x86_64-unknown-linux-musl' },
 };
-// The same release, named by what the machine Core runs on reports of itself.
-const LOCAL_TARGETS: Record<string, string> = {
-  'darwin-x64': 'x86_64-apple-darwin',
-  'darwin-arm64': 'aarch64-apple-darwin',
-  'linux-x64': 'x86_64-unknown-linux-musl',
-};
+const TARGET_ARCH: Record<string, string> = { x86_64: 'x64', aarch64: 'arm64' };
+const targetFor = (platform: string, arch: string) => TARGETS[platform.toLowerCase()]?.[TARGET_ARCH[arch] ?? arch];
 
 /** What a download of the agent says of itself, for the window to show while it waits for a terminal. */
 export interface AgentDownload {
@@ -55,7 +50,7 @@ export function agentInstaller(storage: string, network: Network, download: (sta
     if (await reports(path)) return path;
     download({ stage: 'downloading' });
     try {
-      const target = LOCAL_TARGETS[`${process.platform}-${process.arch}`];
+      const target = targetFor(process.platform, process.arch);
       if (!target) throw new Error(`${process.platform} ${process.arch} 上暂不支持安装 agent`);
       const binary = await fetchRelease(target, network);
       mkdirSync(dirname(path), { recursive: true });
@@ -79,16 +74,20 @@ export function agentInstaller(storage: string, network: Network, download: (sta
     async ssh(host, signal) {
       const remote = (command: string) => ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', host, agentCommand(command)];
       // A machine that refuses the probe keeps whatever it has: its own start command reports the real failure.
-      const probe = await exec('ssh', remote('uname -s -m; wangcai --version 2>/dev/null; true'), { timeout: 30_000, signal }).catch(() => undefined);
+      const probe = await exec('ssh', remote('uname -s -m; wangcai --version 2>/dev/null; true'), { timeout: 30_000, signal }).catch(() => {
+        signal?.throwIfAborted();
+        return undefined;
+      });
       const [platform, current] = (probe?.stdout ?? '').split('\n').map((line) => line.trim());
       if (!platform) return;
-      const target = TARGETS[platform];
+      const [os, arch] = platform.split(' ');
+      const target = arch ? targetFor(os, arch) : undefined;
       if (!target) throw new Error(`${platform} 上暂不支持自动安装 agent`);
       if (current === `wangcai ${VERSION}`) return;
       const binary = await fetchRelease(target, network, signal);
       await new Promise<void>((resolve, reject) => {
         const command = 'mkdir -p ~/.local/bin && cat > ~/.local/bin/.wangcai.tmp && chmod 755 ~/.local/bin/.wangcai.tmp && mv ~/.local/bin/.wangcai.tmp ~/.local/bin/wangcai';
-        const child = spawn('ssh', remote(command), { stdio: ['pipe', 'ignore', 'pipe'] });
+        const child = spawn('ssh', remote(command), { stdio: ['pipe', 'ignore', 'pipe'], signal, timeout: 30_000 });
         let stderr = '';
         child.stderr.on('data', (chunk: Buffer) => { stderr += chunk; });
         child.on('error', reject);

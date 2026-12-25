@@ -366,9 +366,13 @@ export async function workspaceSidebar(options: {
     return completed;
   };
 
-  const saveGroupsAndDraw = () => {
+  const saveGroups = () => {
     if (pinned !== undefined) return;
     void call('save-groups', groups);
+  };
+  const saveGroupsAndDraw = () => {
+    if (pinned !== undefined) return;
+    saveGroups();
     showRows();
   };
   // A row joins the group it was filed into, if any, and leaves the one it was in. The write at the end also carries
@@ -620,7 +624,7 @@ export async function workspaceSidebar(options: {
     // focus is.
     const fold = () => {
       group.collapsed = !group.collapsed;
-      void call('save-groups', groups);
+      saveGroups();
       list.hidden = group.collapsed;
       bar.setAttribute('aria-expanded', String(!group.collapsed));
     };
@@ -651,16 +655,16 @@ export async function workspaceSidebar(options: {
       };
       onDragLeave(line);
       line.ondrop = (event) => {
-        const source = dragging;
-        if (!source) return;
-        const apply = order.planDrop(source, index, within);
+        const dragged = dragging;
+        if (!dragged) return;
+        const apply = order.planDrop(dragged, index, within);
         if (!apply) return;
         const change = apply();
         event.preventDefault();
         dragging = undefined;
         clearDrop(workspaceList);
         groups = change.groups;
-        if (source.kind === 'workspace') fileRow(source.id, within?.group.id);
+        if (dragged.kind === 'workspace') fileRow(dragged.id, within?.group.id);
         else saveGroupsAndDraw();
         if (change.move) moveRow(change.move.id, change.move.before);
       };
