@@ -1,12 +1,12 @@
 html, body, #root { margin: 0; width: 100%; height: 100%; }
 body { background: var(--wc-background); color: var(--wc-foreground); font-family: var(--wc-font); }
-/* One scrollbar for every pane: a quiet thumb that stays out of sight until its scroller is hovered or moving. */
+/* One scrollbar for every pane: a quiet thumb that stays out of sight until its scroller moves. */
 :is(#root, .corner) ::-webkit-scrollbar { width: 10px; height: 12px; }
 :is(#root, .corner) ::-webkit-scrollbar-track, :is(#root, .corner) ::-webkit-scrollbar-corner { background: transparent; }
 :is(#root, .corner) ::-webkit-scrollbar-thumb { background: transparent; }
-:is(#root, .corner) :where(.desktop-main, .sidebar-right, .installs, .prompt-dialog, .notifications):hover ::-webkit-scrollbar-thumb,
 :is(#root, .corner) [data-scrolling]::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--wc-foreground) 20%, transparent); }
-:is(#root, .corner) ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--wc-foreground) 40%, transparent); }
+:is(#root, .corner) [data-scrolling]::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--wc-foreground) 40%, transparent); }
+:is(#root, .corner) [data-scrolling]::-webkit-scrollbar-thumb:active,
 :is(#root, .corner) ::-webkit-scrollbar-thumb:active { background: color-mix(in srgb, var(--wc-foreground) 50%, transparent); }
 :is(#root, .corner) ::-webkit-scrollbar-button { display: none; }
 /* A scroller sized without a bar hides its native one through this attribute; the bar's look stays Core's. */

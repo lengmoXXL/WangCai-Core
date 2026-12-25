@@ -12,9 +12,9 @@ const PREVIEW_CSP = "default-src 'none'; script-src 'unsafe-inline' http: https:
 const previewScrollbar = (foreground: string) => `html::-webkit-scrollbar, html *::-webkit-scrollbar { width: 10px; height: 12px; }
 html::-webkit-scrollbar-track, html *::-webkit-scrollbar-track, html::-webkit-scrollbar-corner, html *::-webkit-scrollbar-corner { background: transparent; }
 html::-webkit-scrollbar-thumb, html *::-webkit-scrollbar-thumb { background: transparent; }
-html:hover::-webkit-scrollbar-thumb, html:hover *::-webkit-scrollbar-thumb,
-html[data-scrolling]::-webkit-scrollbar-thumb, html[data-scrolling] *::-webkit-scrollbar-thumb { background: color-mix(in srgb, ${foreground} 20%, transparent); }
-html::-webkit-scrollbar-thumb:hover, html *::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, ${foreground} 40%, transparent); }
+[data-scrolling]::-webkit-scrollbar-thumb { background: color-mix(in srgb, ${foreground} 20%, transparent); }
+[data-scrolling]::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, ${foreground} 40%, transparent); }
+[data-scrolling]::-webkit-scrollbar-thumb:active,
 html::-webkit-scrollbar-thumb:active, html *::-webkit-scrollbar-thumb:active { background: color-mix(in srgb, ${foreground} 50%, transparent); }
 html::-webkit-scrollbar-button, html *::-webkit-scrollbar-button { display: none; }`;
 // Writing the page into this document, rather than setting innerHTML, is what runs its scripts. The base font
@@ -42,12 +42,22 @@ const previewDocument = ({ family = uiFont, size = 13, lineHeight = 1.6 }: FontC
         location.href = '${previewScheme}://' + address.href;
       }
     };
+    const idle = new WeakMap();
+    const markScroll = (event) => {
+      const target = event.target instanceof Element ? event.target : document.documentElement;
+      target.setAttribute('data-scrolling', '');
+      clearTimeout(idle.get(target));
+      idle.set(target, setTimeout(() => target.removeAttribute('data-scrolling'), 700));
+    };
+    const trackScroll = () => document.addEventListener('scroll', markScroll, { capture: true, passive: true });
+    trackScroll();
     parent.postMessage('${previewMessage}', '*');
     addEventListener('message', (event) => {
       document.open();
       addEventListener('click', follow, true);
       document.write(event.data);
       document.close();
+      trackScroll();
       const base = document.createElement('style');
       base.textContent = 'html {}';
       document.head.prepend(base);

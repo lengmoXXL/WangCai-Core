@@ -78,6 +78,7 @@ test('the preview wrapper lets http link clicks start navigation and keeps other
     open() { listeners.delete('click'); },
     write(data) { writes.push({ data, clicks: (listeners.get('click') ?? []).length }); },
     close() {},
+    addEventListener() {},
     createElement() { return {}; },
     head: { prepend() {} },
   };
