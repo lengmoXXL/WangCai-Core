@@ -9,7 +9,7 @@ import type { FontConfig } from './wangcai.api';
 // from its own scheme gives it a policy of its own, and the sandboxed frame keeps the page off the shell.
 const PREVIEW_CSP = "default-src 'none'; script-src 'unsafe-inline' http: https:; style-src 'unsafe-inline' http: https: data:; img-src http: https: data: blob:; font-src http: https: data:; connect-src http: https: data:; media-src http: https: data: blob:; frame-src http: https: data: blob:; base-uri 'none'";
 // The frame is its own document, so Core writes its scrollbar rules there as well as into the shell.
-const previewScrollbar = (foreground: string) => `html::-webkit-scrollbar, html *::-webkit-scrollbar { width: 10px; height: 12px; }
+const previewScrollbar = (foreground: string) => `html::-webkit-scrollbar, html *::-webkit-scrollbar { width: 10px; height: 10px; }
 html::-webkit-scrollbar-track, html *::-webkit-scrollbar-track, html::-webkit-scrollbar-corner, html *::-webkit-scrollbar-corner { background: transparent; }
 html::-webkit-scrollbar-thumb, html *::-webkit-scrollbar-thumb { background: transparent; }
 [data-scrolling]::-webkit-scrollbar-thumb { background: color-mix(in srgb, ${foreground} 20%, transparent); }
