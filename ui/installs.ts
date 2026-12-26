@@ -5,7 +5,7 @@ import { call } from './bridge';
 /** The plugin page: a card over the window, the Core the shell installs itself, one row per plugin init.ts
  * lists, and what to do about either. */
 export function installsPage(disposers: Dispose[]) {
-  const install = (ids: string[]) => { void call('install', ids); };
+  const install = (ids: string[]) => { void call('install', ids).catch(console.error); };
   const element = document.createElement('section');
   element.className = 'installs';
   element.hidden = true;
@@ -50,7 +50,7 @@ export function installsPage(disposers: Dispose[]) {
     // Core holds a disabled button while it works, because the shell installs one thing at a time.
     if (coreRow || idle(stage)) {
       const action = button(stage === 'failed' ? '重试' : '更新', () => install([id]));
-      if (coreRow) action.disabled = busy();
+      action.disabled = busy();
       parts.push(action);
     }
     const detail = document.createElement('p');
@@ -83,6 +83,6 @@ export function installsPage(disposers: Dispose[]) {
   };
   disposers.push(window.wangcai.subscribe(pluginPageTopic, () => { element.hidden = false; }));
   disposers.push(window.wangcai.subscribe(installStatusesTopic, (next) => update(next as InstallStatus[])));
-  void call<InstallStatus[]>('statuses').then(update);
+  void call<InstallStatus[]>('statuses').then(update).catch(console.error);
   return element;
 }

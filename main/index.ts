@@ -73,6 +73,7 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
   const activeSent = new Map<string, number>();
   const rowsByProvider = new Map<string, Set<string>>();
   let providerFront: string | undefined;
+  const providerFronts = new Map<string, string>();
   let windowNumber = 0;
   // The window the person last worked in owns which workspace a provider treats as in front.
   let focusedWindow = 'main';
@@ -89,6 +90,16 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     waiters.push(resolve);
     closeWaiters.set(window, waiters);
   });
+  // An ask a binding makes is a dialog in the window: the call waits here for the answer the window sends back, and one
+  // dismissed or closed there comes back as nothing.
+  const asking = new Map<number, { window?: string; resolve: (value: unknown) => void }>();
+  const settleAsks = (window?: string) => {
+    for (const [id, pending] of [...asking]) {
+      if (window !== undefined && pending.window !== window) continue;
+      asking.delete(id);
+      pending.resolve(undefined);
+    }
+  };
   const closeChildWindows = async () => {
     const ids = [...childWindows];
     await Promise.all(ids.map((id) => {
@@ -130,34 +141,53 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     windowWorkspace.delete(windowId);
     windowProvider.delete(windowId);
     activeSent.delete(windowId);
+    settleAsks(windowId);
     if (wasFocused) {
       focusedWindow = 'main';
       restoreFocusAfterClose?.();
     }
     if (workspaceId !== undefined) broadcastDetached();
   };
-  const broadcast = (topic: string, data: unknown, source?: string, channel: 'global' | 'window' | 'ui' = 'global') => {
+  const broadcast = (topic: string, data: unknown, source?: string, channel: 'global' | 'window' | 'ui' = 'global'): boolean => {
     const scope = windowScope.getStore();
     const caller = scope?.window;
     if (channel === 'window') {
       if (!caller) throw new Error(`Window event has no current window: ${topic}`);
       deliver(windowTopic(topic), data, caller);
-      return;
+      return true;
     }
     if (channel === 'ui') {
       deliver(topic, data);
-      return;
+      return true;
     }
     if (topic === 'workspace:active') {
       const active = data && typeof data === 'object' && typeof (data as WorkspaceActive).workspaceId === 'string'
         ? data as WorkspaceActive
         : null;
-      if (active && rowsByProvider.size && !knownWorkspaces().has(active.workspaceId)) return;
       if (active) {
+        if (source !== undefined) {
+          const rows = rowsByProvider.get(source);
+          if (rows && !rows.has(active.workspaceId)) return false;
+        } else if (rowsByProvider.size && !knownWorkspaces().has(active.workspaceId)) {
+          return false;
+        }
         activeByWorkspace.set(active.workspaceId, active);
         providerFront = active.workspaceId;
+        if (source !== undefined) providerFronts.set(source, active.workspaceId);
       }
       if (!active) {
+        if (source !== undefined) {
+          const front = providerFronts.get(source);
+          providerFronts.delete(source);
+          if (front === undefined) return true;
+          for (const window of ['main', ...childWindows]) {
+            if (windowWorkspace.get(window) !== front) continue;
+            const owner = windowProvider.get(window) ?? providerOfWorkspace(front);
+            if (owner !== undefined && owner !== source) continue;
+            deliverActive(window, null);
+          }
+          return true;
+        }
         let delivered = false;
         for (const window of ['main', ...childWindows]) {
           if (windowWorkspace.get(window) !== providerFront) continue;
@@ -165,20 +195,29 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
           delivered = true;
         }
         if (!delivered && !childWindows.size) deliverActive('main', null);
-        return;
+        return true;
       }
       if (scope?.query) {
-        if (caller && windowWorkspace.get(caller) === active.workspaceId) deliverActive(caller, active);
-        return;
+        if (caller && windowWorkspace.get(caller) === active.workspaceId) {
+          const owner = windowProvider.get(caller);
+          if (source === undefined || owner === undefined || owner === source) deliverActive(caller, active);
+        }
+        return true;
       }
       for (const window of ['main', ...childWindows]) {
-        if (windowWorkspace.get(window) === active.workspaceId) deliverActive(window, active);
+        if (windowWorkspace.get(window) !== active.workspaceId) continue;
+        const owner = windowProvider.get(window);
+        if (source !== undefined && owner !== undefined && owner !== source) continue;
+        deliverActive(window, active);
       }
       if (caller === 'main' && !detachedByWorkspace.has(active.workspaceId) && windowWorkspace.get('main') !== active.workspaceId) {
         windowWorkspace.set('main', active.workspaceId);
+        const provider = source ?? providerOfWorkspace(active.workspaceId);
+        if (provider !== undefined) windowProvider.set('main', provider);
+        else windowProvider.delete('main');
         deliverActive('main', active);
       }
-      return;
+      return true;
     }
     if (topic === 'workspaces' && Array.isArray(data)) {
       if (source) setWorkspaceRows(source, data);
@@ -192,6 +231,7 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
       }
     }
     deliver(topic, data);
+    return true;
   };
   let loading: ReturnType<typeof loadPlugins> | undefined;
   let unloading = Promise.resolve();
@@ -247,6 +287,7 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     childWindows.add(windowId);
     let detachedProvider: string | undefined;
     let clearedWorkspace: string | undefined;
+    let clearedProvider: string | undefined;
     if (workspaceId !== undefined) {
       detachedByWindow.set(windowId, workspaceId);
       detachedByWorkspace.set(workspaceId, windowId);
@@ -255,7 +296,9 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
       if (detachedProvider) windowProvider.set(windowId, detachedProvider);
       if (windowWorkspace.get(window) === workspaceId) {
         clearedWorkspace = workspaceId;
+        clearedProvider = windowProvider.get(window);
         windowWorkspace.delete(window);
+        windowProvider.delete(window);
         deliverActive(window, null);
       }
       // Main learns the workspace is detached before the new focused window can report its selection.
@@ -264,12 +307,17 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     try {
       await openWindow({
         id: windowId, workspaceId, title,
+        path: workspaceId === undefined ? 'index.html' : `index.html?detached=${encodeURIComponent(workspaceId)}`,
         position,
         anchor: windowManager?.bounds(window),
         options: childWindowOptions,
       });
     } catch (error) {
-      if (clearedWorkspace !== undefined) windowWorkspace.set(window, clearedWorkspace);
+      if (clearedWorkspace !== undefined) {
+        windowWorkspace.set(window, clearedWorkspace);
+        if (clearedProvider !== undefined) windowProvider.set(window, clearedProvider);
+        else windowProvider.delete(window);
+      }
       closeChild(windowId);
       if (clearedWorkspace !== undefined) {
         const provider = windowProvider.get(window) ?? detachedProvider;
@@ -295,12 +343,6 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     if (!childWindows.has(target)) throw new Error(`Not a child window: ${target}`);
     placeWindowById(target, position);
   };
-  const toggleMain = (window: string) => {
-    deliver(windowTopic('core:toggle-main'), undefined, window);
-  };
-  const toggleSidebar = (window: string) => {
-    deliver(windowTopic('core:toggle-sidebar'), undefined, window);
-  };
   // A provider has one workspace in front; focusing a window selects that window's workspace in the provider, and a
   // selection made in another window is restored to the focused window's workspace.
   const queueFocusWorkspace = (window: string) => {
@@ -325,7 +367,7 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
   restoreFocusAfterClose = () => { if (!closingMain) void queueFocusWorkspace('main'); };
   const restoreFocused = async (providerId: string, selected: string) => {
     await focusQueue;
-    const front = focusedWindow === 'main' || childWindows.has(focusedWindow) ? focusedWindow : 'main';
+    const front = focusedWindow;
     const frontWorkspace = windowWorkspace.get(front);
     if (!frontWorkspace || frontWorkspace === selected || windowProvider.get(front) !== providerId) return;
     await windowScope.run({ window: front }, () => request(providerId, 'workspace-select', { id: frontWorkspace })).catch(() => {});
@@ -378,14 +420,12 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
       throw error;
     }
   };
-  // An ask a binding makes is a dialog in the window: the call waits here for the answer the window sends back, and one
-  // dismissed there comes back as nothing.
-  const asking = new Map<number, (value: unknown) => void>();
   let asks = 0;
   const ask = (kind: 'input' | 'pick', options: object) => new Promise<string | undefined>((resolve) => {
     const id = ++asks;
-    asking.set(id, (value) => resolve(typeof value === 'string' ? value : undefined));
-    deliver('core:prompt', { id, kind, ...options }, windowScope.getStore()?.window);
+    const window = windowScope.getStore()?.window;
+    asking.set(id, { window, resolve: (value) => resolve(typeof value === 'string' ? value : undefined) });
+    deliver('core:prompt', { id, kind, ...options }, window);
   });
   // The window and every plugin already mounted take the new colours from this one broadcast; a plugin mounted later
   // reads them out of the profile, which is why it is the profile the switch writes rather than a copy.
@@ -430,8 +470,8 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     workspaces: listWorkspaces,
     createWindow: (options) => createChildWindow(windowScope.getStore()?.window ?? focusedWindow, options, 'center'),
     moveWindow: async (position, options) => moveWindowFor(windowScope.getStore()?.window ?? focusedWindow, { ...options, position }),
-    toggleMain: () => toggleMain(windowScope.getStore()?.window ?? focusedWindow),
-    toggleSidebar: () => toggleSidebar(windowScope.getStore()?.window ?? focusedWindow),
+    toggleMain: () => deliver(windowTopic('core:toggle-main'), undefined, windowScope.getStore()?.window ?? focusedWindow),
+    toggleSidebar: () => deliver(windowTopic('core:toggle-sidebar'), undefined, windowScope.getStore()?.window ?? focusedWindow),
     closeWindow: () => closeWindowById(windowScope.getStore()?.window ?? focusedWindow),
   }, defaultKeys);
   const methods: Record<string, (window: string, ...args: any[]) => unknown> = {
@@ -443,7 +483,12 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     config: () => font ? { ...profile, font } : profile,
     keymap: keymap.payload,
     key: (_window, id: string) => keymap.run(id),
-    'prompt-answer': (_window, id: number, value: unknown) => { asking.get(id)?.(value); asking.delete(id); },
+    'prompt-answer': (_window, id: number, value: unknown) => {
+      const pending = asking.get(id);
+      if (!pending) return;
+      asking.delete(id);
+      pending.resolve(value);
+    },
     statuses: host.statuses,
     fullscreen: (window) => fullscreenOf(window),
     'agent-retry': async () => {
@@ -508,6 +553,7 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
       detachedByWorkspace.clear();
       windowWorkspace.clear();
       windowProvider.clear();
+      settleAsks();
       return;
     }
     closeChild(window);
@@ -539,6 +585,9 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
       if (window === 'main') await closeMainWindows();
     },
     windowClosed: handleWindowClosed,
-    dispose: unload,
+    dispose: async () => {
+      settleAsks();
+      await unload();
+    },
   };
 }

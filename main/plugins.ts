@@ -24,7 +24,9 @@ function resolveConfig(schema: unknown, values: unknown, defaults?: unknown): Re
     const declared = entry as { type?: unknown; default?: unknown };
     const inherited = Object.hasOwn(fallback, key) ? fallback[key] : undefined;
     if (typeof declared.type === 'string') {
-      const matches = (value: unknown) => declared.type === 'array' ? Array.isArray(value) : typeof value === declared.type;
+      const matches = (value: unknown) => declared.type === 'array' ? Array.isArray(value)
+        : declared.type === 'object' ? typeof value === 'object' && value !== null && !Array.isArray(value)
+        : typeof value === declared.type;
       let value = given[key];
       if (!matches(value)) value = inherited !== undefined && matches(inherited) ? inherited : declared.default;
       if (value !== undefined) settings[key] = value;
@@ -55,7 +57,7 @@ type PublishChannel = 'global' | 'window';
 export async function loadPlugins(options: {
   storageDirectory: string; connect: MainContext['connect']; logs: ReturnType<typeof logsOf>;
   profile: Profile; font?: FontConfig;
-  plugins: PluginEntry[]; broadcast: (event: string, data: unknown, source?: string, channel?: BroadcastChannel) => void;
+  plugins: PluginEntry[]; broadcast: (event: string, data: unknown, source?: string, channel?: BroadcastChannel) => boolean;
   keymap: Pick<Keymap, 'add' | 'clear'>;
   workspace: ActiveWorkspace;
 }) {
@@ -65,6 +67,7 @@ export async function loadPlugins(options: {
 
   // Key bindings and requests to @workspace must follow the same selection.
   function selectWorkspace(active?: WorkspaceActive | null, source?: string) {
+    if (!active && source !== undefined && workspace.provider !== source) return;
     workspace.provider = active ? source : undefined;
     workspace.machine = active?.machine;
   }
@@ -86,8 +89,8 @@ export async function loadPlugins(options: {
   }
 
   async function publish(event: string, data: unknown, source?: string, channel: PublishChannel = 'global') {
-    if (channel === 'global' && event === 'workspace:active') selectWorkspace(data as WorkspaceActive | null, source);
-    broadcast(event, data, source, channel);
+    const accepted = broadcast(event, data, source, channel);
+    if (accepted && channel === 'global' && event === 'workspace:active') selectWorkspace(data as WorkspaceActive | null, source);
     await Promise.all([...channels.values()].flatMap((state) => [...(channel === 'window' ? state.windowSubscriptions : state.subscriptions).get(event) ?? []].map(async (callback) => {
       try { await callback(data); } catch (error) { console.error(`Plugin event ${event}:`, error); }
     })));

@@ -39,7 +39,6 @@ export async function mountPlugin(main: HTMLElement, plugin: PluginInfo, profile
     warn: (message) => void call('notify', id, 'warn', message),
     error: (message) => void call('notify', id, 'error', message),
   };
-  const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
   const fail = async (message: string, undo?: Dispose) => {
     notify.error(message);
     await undo?.();
@@ -110,7 +109,7 @@ export async function mountPlugin(main: HTMLElement, plugin: PluginInfo, profile
       const scoped = register ? { ...context, host: { ...context.host, tabs: register } } : context;
       try { await openView(scoped); }
       catch (error) {
-        notify.error(messageOf(error));
+        notify.error(error instanceof Error ? error.message : String(error));
         // The tab strip needs the rejection to know the default open failed.
         throw error;
       }
@@ -122,6 +121,6 @@ export async function mountPlugin(main: HTMLElement, plugin: PluginInfo, profile
       },
     };
   } catch (error) {
-    return fail(messageOf(error), cleanup);
+    return fail(error instanceof Error ? error.message : String(error), cleanup);
   }
 }

@@ -17,9 +17,8 @@ export function logsOf(storage: string, send: (topic: string, data: unknown) => 
     warn: (message) => write(id, name, 'warn', message),
     error: (message) => write(id, name, 'error', message),
   });
-  // A repeat of the same news while its card is still up is dropped, so a retry loop, an autosave or a per-keystroke
-  // request that keeps hitting one failure reports it once rather than once per attempt; after the card leaves, the
-  // same failure may be reported again (a manual retry deserves its answer).
+  // A repeat of the same news within notifyLife of the previous report is dropped, so a retry loop, an autosave or a
+  // per-keystroke request that keeps hitting one failure reports it once rather than once per attempt.
   const last = new Map<string, number>();
   const notify = (id: string, level: LogLevel, message: string) => {
     const key = `${id}|${level}|${message}`;

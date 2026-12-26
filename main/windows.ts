@@ -147,7 +147,6 @@ export const createWindowManager = ({ host, background, dispatch, closed, before
     const parent = options.parent && mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
     const size = { width: options.width ?? CHILD_SIZE.width, height: options.height ?? CHILD_SIZE.height };
     const min = { width: options.minWidth ?? CHILD_SIZE.minWidth, height: options.minHeight ?? CHILD_SIZE.minHeight };
-    minSizes.set(request.id, min);
     const positioned = request.position ? boundsFor(request.position, displayFor(request.anchor ?? at).workArea, size) : undefined;
     const detached = new browser.BrowserWindow({
       ...(positioned ?? {
@@ -162,6 +161,7 @@ export const createWindowManager = ({ host, background, dispatch, closed, before
     });
     const contentId = detached.webContents.id;
     registerWindow(request.id, detached);
+    minSizes.set(request.id, min);
     attachWindow(request.id, detached);
     detached.on('page-title-updated', (event) => event.preventDefault());
     if (browser.unfocused) detached.showInactive();

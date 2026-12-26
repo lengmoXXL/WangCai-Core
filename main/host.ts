@@ -6,7 +6,7 @@ export type WindowBounds = { x: number; y: number; width: number; height: number
 
 export type WindowOpenRequest = {
   id: string; workspaceId?: string; title?: string;
-  // Newer shells load path; older shells build the route from workspaceId, sent only when the window pins a workspace.
+  // Both travel so an older shell can build the route from workspaceId while a newer one loads path.
   path?: string;
   position?: WindowPosition;
   /** The bounds whose display a positioned window opens on; the main window is used when omitted. */

@@ -26,12 +26,13 @@ function mergePlugins(configDirectory: string, entries: unknown, workspaces: boo
   if (!Array.isArray(entries)) return;
   for (const entry of entries) {
     const { id, repo, commit, directory, config } = (entry ?? {}) as Record<string, unknown>;
-    if (typeof id !== 'string' || !id.trim() || specs.has(id)) continue;
+    const pluginId = trimmed(id);
+    if (!pluginId || specs.has(pluginId)) continue;
     const relative = trimmed(directory);
-    specs.set(id, {
-      id,
+    specs.set(pluginId, {
+      id: pluginId,
       workspaces,
-      repo: trimmed(repo) ?? (relative ? undefined : `https://github.com/lengmoXXL/WangCai-${id}`),
+      repo: trimmed(repo) ?? (relative ? undefined : `https://github.com/lengmoXXL/WangCai-${pluginId}`),
       commit: trimmed(commit),
       directory: relative ? resolve(configDirectory, relative) : undefined,
       config: typeof config === 'object' && config !== null && !Array.isArray(config) ? config as Record<string, unknown> : undefined,

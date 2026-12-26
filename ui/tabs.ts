@@ -211,16 +211,13 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
   };
   toggle.onclick = toggleSidebar;
 
-  const disposeContent = (content: TabContent) => {
-    void disposeSafely(() => content.dispose());
-  };
   // A rejected open still has to release what mount() set up, as closing a tab does. A superseded attempt is not a
   // tab closing, so it only disposes its mount and leaves the plugin's own resource to the attempt that won.
   const discard = (options: TabOptions, closing = true) => {
     let content: TabContent | undefined;
     try { content = options.mount(document.createElement('div')); } catch (error) { console.error(error); }
     if (closing) try { options.onClose?.(); } catch (error) { console.error(error); }
-    if (content) disposeContent(content);
+    if (content) void disposeSafely(() => content!.dispose());
   };
   const removeTab = (tab: Tab) => {
     tab.element.remove();
@@ -231,14 +228,10 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     // Plugins can keep state from open() in the disposer returned by mount().
     const content = mount(variant);
     try { variant.onClose?.(); } catch (error) { console.error(error); }
-    disposeContent(content);
+    void disposeSafely(() => content.dispose());
     variant.scopeRoot.remove();
     tab.variants.delete(variant.workspaceId);
     if (!tab.variants.size) removeTab(tab);
-  };
-  const clearFallback = (id: string) => {
-    clearTimeout(fallbackTimers.get(id));
-    fallbackTimers.delete(id);
   };
   const updateRecord = (plugin: string, id: string) => {
     const existing = records.get(plugin);
@@ -283,6 +276,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
         focusWhenOpen.delete(key);
         select(plugin, false, workspaceId);
       } else if (!automatic) select(plugin, false, workspaceId);
+      if (updateRecord(plugin, options.id)) save();
       return;
     }
     const title = options.title || plugins.get(plugin)?.title || plugin;
@@ -413,7 +407,8 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
   const scheduleEnsure = (id: string) => {
     if (!plugins.size) return;
     if ([...plugins.values()].every((source) => source.seen.has(id))) {
-      clearFallback(id);
+      clearTimeout(fallbackTimers.get(id));
+      fallbackTimers.delete(id);
       ensure(id);
       return;
     }
@@ -433,7 +428,8 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
       attempted.delete(scopeKey(source.id, id));
     }
     if (id !== active || confirmed !== id) return;
-    clearFallback(id);
+    clearTimeout(fallbackTimers.get(id));
+    fallbackTimers.delete(id);
     // Plugin listeners on the same event update their own front before the tab opens.
     queueMicrotask(() => { if (active === id && confirmed === id) ensure(id); });
   });
@@ -471,7 +467,8 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
       replay.delete(key);
       focusWhenOpen.delete(key);
     }
-    clearFallback(id);
+    clearTimeout(fallbackTimers.get(id));
+    fallbackTimers.delete(id);
   };
   // Content whose workspace this window no longer serves is released; only workspaces absent from the live list are gone.
   const closeGoneTabs = (contentIds: string[], liveIds: string[]) => {
@@ -534,7 +531,10 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
       for (const timer of fallbackTimers.values()) clearTimeout(timer);
       fallbackTimers.clear();
       for (const tab of tabs.values()) {
-        for (const variant of tab.variants.values()) if (variant.content) disposeContent(variant.content);
+        for (const variant of tab.variants.values()) {
+          const content = variant.content;
+          if (content) void disposeSafely(() => content.dispose());
+        }
       }
       tabs.clear();
       plugins.clear();

@@ -21,6 +21,6 @@ await build({
 });
 
 // What the shell compares a Core it built itself against: a build outside a repository leaves none.
-const head = () => { try { return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: source, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } };
-const revision = head();
+let revision = '';
+try { revision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: source, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch {}
 writeFileSync(join(source, 'dist/commit'), revision ? `${revision}\n` : '');

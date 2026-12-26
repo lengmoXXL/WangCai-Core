@@ -262,7 +262,7 @@ export async function workspaceSidebar(options: {
   disposers.push(() => document.removeEventListener('keydown', escapeOverlays));
 
   /** A plugin whose views are sidebar tabs has no page in the main pane: Core keeps it hidden. */
-  const pageOf = (provider: string) => document.querySelector<HTMLElement>(`.desktop-main:not([hidden]) [data-plugin="${provider}"]:not([hidden])`) ?? undefined;
+  const pageOf = (provider: string) => document.querySelector<HTMLElement>(`.desktop-main:not([hidden]) [data-plugin="${CSS.escape(provider)}"]:not([hidden])`) ?? undefined;
 
   // Selecting a workspace hands focus to its page. Redrawing the same list must leave focus alone.
   const bringForward = ({ provider, row }: { provider: string; row: WorkspaceRow }, pendingSelect = false) => {
@@ -366,13 +366,9 @@ export async function workspaceSidebar(options: {
     return completed;
   };
 
-  const saveGroups = () => {
-    if (pinned !== undefined) return;
-    void call('save-groups', groups);
-  };
   const saveGroupsAndDraw = () => {
     if (pinned !== undefined) return;
-    saveGroups();
+    void call('save-groups', groups);
     showRows();
   };
   // A row joins the group it was filed into, if any, and leaves the one it was in. The write at the end also carries
@@ -624,7 +620,7 @@ export async function workspaceSidebar(options: {
     // focus is.
     const fold = () => {
       group.collapsed = !group.collapsed;
-      saveGroups();
+      if (pinned === undefined) void call('save-groups', groups);
       list.hidden = group.collapsed;
       bar.setAttribute('aria-expanded', String(!group.collapsed));
     };
@@ -640,6 +636,10 @@ export async function workspaceSidebar(options: {
     // What was said about a workspace no provider serves any more goes before the rows are drawn: an id used again starts
     // out unsaid.
     for (const id of gitStates.keys()) if (!present.has(id)) gitStates.delete(id);
+    for (const id of acknowledged) if (!present.has(id)) acknowledged.delete(id);
+    const focused = workspaceList.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined;
+    const focusedRow = focused?.closest<HTMLElement>('.workspace')?.dataset.workspace;
+    const focusedGroup = focusedRow === undefined ? focused?.closest<HTMLElement>('.workspace-group')?.dataset.group : undefined;
     const source = pinned === undefined
       ? rowsByProvider
       : new Map([...rowsByProvider].map(([id, list]) => [id, list.filter((row) => row.id === pinned)]));
@@ -673,6 +673,8 @@ export async function workspaceSidebar(options: {
     const children = order.entries.flatMap((entry, index) =>
       [listLine(index), entry.kind === 'group' ? groupBlock(entry, at => listLine(at, entry)) : workspaceRow(entry.row)]);
     workspaceList.replaceChildren(...children, listLine(order.entries.length));
+    if (focusedRow !== undefined) workspaceList.querySelector<HTMLElement>(`.workspace[data-workspace="${CSS.escape(focusedRow)}"]`)?.focus({ preventScroll: true });
+    else if (focusedGroup !== undefined) workspaceList.querySelector<HTMLElement>(`.workspace-group[data-group="${CSS.escape(focusedGroup)}"] .workspace-group-bar`)?.focus({ preventScroll: true });
     syncTitlebar(rows);
     turnIfWorking();
   };

@@ -14,16 +14,15 @@ export function withEnvironment(machine: MachineConnection, configured: Record<s
   const names = [...new Set(Object.values(configured).flatMap((value) => [...value.matchAll(VARIABLE)].map((match) => match[1])))];
   // Asked of the node, once, and only when some value names a variable.
   let asked: Promise<Record<string, string>> | undefined;
-  const variables = () => {
+  const environment = async (given?: Record<string, string>) => {
     if (!asked) {
       asked = (names.length ? expanded(machine, names, configured) : Promise.resolve(configured)).catch((error) => {
         asked = undefined;
         throw error;
       });
     }
-    return asked;
+    return { ...await asked, ...given };
   };
-  const environment = async (given?: Record<string, string>) => ({ ...await variables(), ...given });
   // Plugins hold this in place of the node: the state and the streams are the node's own, and only what runs a
   // command is read through the environment here.
   return {

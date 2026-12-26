@@ -92,6 +92,7 @@ export function agentInstaller(storage: string, network: Network, download: (sta
         child.stderr.on('data', (chunk: Buffer) => { stderr += chunk; });
         child.on('error', reject);
         child.on('close', (code) => code === 0 ? resolve() : reject(new Error(stderr.trim() || `写入 agent 失败（ssh 退出码 ${code}）`)));
+        child.stdin.on('error', () => {});
         child.stdin.end(binary);
       });
     },

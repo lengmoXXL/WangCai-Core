@@ -96,7 +96,7 @@ export function workspaceOrder(rowsByProvider: ReadonlyMap<string, WorkspaceRow[
     const before = rank === next?.rank ? below : undefined;
     if (!within) return () => insertRow(source.id, index, before);
     // If this is the only member from its provider, filing it already puts it between the other providers.
-    if (within.members.length && rank !== previous?.rank && rank !== next?.rank) return () => ({ groups });
+    if (rank !== previous?.rank && rank !== next?.rank) return () => ({ groups });
     // At the end of this provider's part of the group, insert before the next row in its full list.
     return () => ({ groups, move: { id: source.id, before: before ?? previous?.next } });
   };
