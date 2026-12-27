@@ -29,6 +29,7 @@ body { background: var(--wc-background); color: var(--wc-foreground); font-famil
 #root.detached-window { padding-top: calc(3px + var(--wc-chrome)); }
 .desktop-titlebar { position: fixed; top: 0; left: 0; right: 0; height: var(--wc-chrome); overflow: hidden; background: var(--wc-background); -webkit-app-region: drag; z-index: 3; }
 .desktop-titlebar-status { display: flex; align-items: center; height: 100%; min-width: 0; padding: 0 12px 0 78px; pointer-events: none; }
+.desktop-titlebar .titlebar-window-number { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; margin-right: 6px; padding: 0 4px; box-sizing: border-box; border-radius: 4px; background: var(--wc-surface); color: var(--wc-muted); font-size: 10px; font-variant-numeric: tabular-nums; line-height: 1; }
 .desktop-titlebar .titlebar-workspace { flex: 0 1 auto; min-width: 0; height: 22px; margin: 0; padding: 0; cursor: default; background: transparent; }
 .desktop-titlebar .titlebar-workspace[hidden] { display: none; }
 /* The row sizes to its content, so the machine name never gets squeezed by the workspace name's budget. */

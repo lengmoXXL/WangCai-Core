@@ -76,14 +76,18 @@ export type KeyBinding = { id: string; keys: string; desc?: string | string[] } 
  * the order they were written. */
 export interface KeymapPayload { leader: string; timeout?: number; bindings: KeyBinding[] }
 
-/** The keymap: what the window is given, how a binding is run by id, and where a plugin's keys join and leave. */
+/** The keymap: what the window is given, how a binding is run by id, and where keys join and leave. */
 export interface Keymap {
   payload(): KeymapPayload;
   run(id: string): Promise<void>;
   /** What one plugin brought with it, kept in a layer of its own. */
   add(owner: string, entries: unknown): void;
+  /** Replaces the runtime keys one owner registered; omitting the entries removes them. */
+  bind(owner: string, entries?: unknown): void;
   /** Forgets what every plugin brought, which is where loading them again starts. */
   clear(): void;
+  /** Calls the listener whenever runtime keys change, so open windows can follow them. */
+  subscribe(listener: () => void): () => void;
 }
 
 type Action = { event: string; data?: unknown } | { run(context: KeyContext): unknown; args?: unknown };
@@ -162,16 +166,21 @@ export function keymapOf(input: KeymapInput | undefined, calls: Omit<KeyContext,
   const named = fieldsOf(commands);
   const built = layerOf(defaults, named, { owner: 'core', scope: 'global' });
   const own = layerOf(keys, named, { scope: 'local' });
+  const runtime = new Map<string, Entry>();
+  const runtimeOwners = new Map<string, Set<string>>();
   const borrowed = new Map<string, Entry>();
+  const listeners = new Set<() => void>();
+  const snapshot = (): KeymapPayload => ({
+    leader: typeof leader === 'string' && leader ? leader : '<C-Space>',
+    // Undefined when init.ts sets none, since the engine's own default is the only place the wait is decided.
+    timeout: typeof timeout === 'number' && timeout > 0 ? timeout : undefined,
+    bindings: [...built.values(), ...runtime.values(), ...borrowed.values(), ...own.values()].map(entry => entry.binding),
+  });
+  const notify = () => { for (const listener of listeners) listener(); };
   return {
-    payload: () => ({
-      leader: typeof leader === 'string' && leader ? leader : '<C-Space>',
-      // Undefined when init.ts sets none, since the engine's own default is the only place the wait is decided.
-      timeout: typeof timeout === 'number' && timeout > 0 ? timeout : undefined,
-      bindings: [...built.values(), ...borrowed.values(), ...own.values()].map(entry => entry.binding),
-    }),
+    payload: snapshot,
     async run(id) {
-      const entry = built.get(id) ?? borrowed.get(id) ?? own.get(id);
+      const entry = built.get(id) ?? runtime.get(id) ?? borrowed.get(id) ?? own.get(id);
       if (!entry) return;
       const { action, binding } = entry;
       try {
@@ -184,8 +193,24 @@ export function keymapOf(input: KeymapInput | undefined, calls: Omit<KeyContext,
     add(owner, entries) {
       for (const [id, entry] of layerOf(entries, undefined, { owner, scope: 'local' })) borrowed.set(id, entry);
     },
+    bind(owner, entries) {
+      const previous = runtimeOwners.get(owner);
+      if (previous) for (const id of previous) runtime.delete(id);
+      const layer = layerOf(entries, named, { owner, scope: 'global' });
+      if (layer.size) {
+        runtimeOwners.set(owner, new Set(layer.keys()));
+        for (const [id, entry] of layer) runtime.set(id, entry);
+      } else {
+        runtimeOwners.delete(owner);
+      }
+      notify();
+    },
     clear() {
       borrowed.clear();
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
     },
   };
 }

@@ -41,6 +41,15 @@ async function start() {
     titlebar.className = 'desktop-titlebar';
     const status = document.createElement('div');
     status.className = 'desktop-titlebar-status';
+    const windowNumber = await call<number | undefined>('window-number').catch(() => undefined);
+    if (windowNumber !== undefined) {
+      const badge = document.createElement('span');
+      badge.className = 'titlebar-window-number';
+      badge.textContent = String(windowNumber);
+      badge.title = `窗口 ${windowNumber}`;
+      badge.setAttribute('aria-label', `窗口 ${windowNumber}`);
+      status.append(badge);
+    }
     titlebar.append(status);
     document.body.prepend(titlebar);
     titlebarStatus = status;
@@ -76,7 +85,18 @@ async function start() {
   corner.className = 'corner';
   document.body.append(corner);
   disposers.push(notifications(corner));
-  disposers.push(bindWindowKeys(await call<KeymapPayload>('keymap'), corner));
+  let windowKeys: ReturnType<typeof bindWindowKeys> | undefined;
+  let keymapRevision = 0;
+  const refreshKeys = () => {
+    const revision = ++keymapRevision;
+    void call<KeymapPayload>('keymap').then((payload) => {
+      if (revision === keymapRevision) windowKeys?.update(payload);
+    }).catch(console.error);
+  };
+  disposers.push(window.wangcai.subscribe('core:keymap', refreshKeys));
+  windowKeys = bindWindowKeys(await call<KeymapPayload>('keymap'), corner);
+  disposers.push(windowKeys.dispose);
+  refreshKeys();
   disposers.push(prompts(root));
   // The tab strip only needs the workspace page when handing focus back to it.
   let workspaceColumn: Awaited<ReturnType<typeof workspaceSidebar>>;

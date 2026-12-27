@@ -21,6 +21,11 @@ type RunnableBinding = KeyBinding & { run(): void };
 // The page a key event's target sits in, if any: a plugin's own container or one of its sidebar panels.
 const pageOf = (target: EventTarget | null) => target instanceof Element ? target.closest<HTMLElement>('[data-plugin]') : null;
 
+export interface WindowKeys {
+  update(config: KeymapPayload): void;
+  dispose(): void;
+}
+
 /**
  * The window's keymap. It picks the keys a press is judged by — the global ones, and inside a page those plus the local
  * keys that answer there — and hands a whole match back to the main process, where the bindings run; the matching itself
@@ -29,20 +34,17 @@ const pageOf = (target: EventTarget | null) => target instanceof Element ? targe
  * however many times it is pressed, so that a field which is also an editor is not left without the keyboard by a reader
  * leaving the insert mode — unless a prefix is waiting, which that Escape cancels.
  */
-export function bindWindowKeys(config: KeymapPayload, corner: HTMLElement) {
+export function bindWindowKeys(config: KeymapPayload, corner: HTMLElement): WindowKeys {
   const leader = readStroke(config.leader);
   if (!leader) console.error(`Keymap leader ${config.leader}: cannot be read`);
-  const entries: RunnableBinding[] = config.bindings.map((binding) => ({
-    ...binding,
-    run: () => { void call('key', binding.id).catch(console.error); },
-  }));
   // A global entry answers everywhere; a local one only inside a page, and only when it names no plugin or names this one.
   const answersIn = (entry: RunnableBinding, plugin?: string) =>
     entry.scope === 'global' || (plugin !== undefined && (entry.plugin === undefined || entry.plugin === plugin));
-  const globals = entries.filter((entry) => answersIn(entry));
-  const globalTries = triesOf(globals, { leader, fields: 'all' });
-  // A page's tries are built the first time it is pressed in and kept for the rest of the session.
-  const pages = new Map<string, Tries<RunnableBinding>>();
+  let entries: RunnableBinding[] = [];
+  let globals: RunnableBinding[] = [];
+  let globalTries: Tries<RunnableBinding>;
+  // A page's tries are built the first time it is pressed in and kept until the keymap changes.
+  let pages = new Map<string, Tries<RunnableBinding>>();
   const pageTries = (plugin: string) => {
     let tries = pages.get(plugin);
     if (!tries) {
@@ -69,17 +71,35 @@ export function bindWindowKeys(config: KeymapPayload, corner: HTMLElement) {
     }
     return labels;
   };
+  type Note = { path: string[]; desc: string; entry: RunnableBinding };
   // Only the prefix lines are kept here, since the binding's own line is drawn on its row. The lines sit at the end of
   // the path, so a shorter array leaves the levels above it unnamed.
-  const notes = entries.flatMap((entry) => {
-    const lines = Array.isArray(entry.desc) ? entry.desc.slice(0, -1) : [];
-    if (!lines.length) return [];
-    const labels = labelsOf(entry.keys);
-    return lines.flatMap((desc, index) => {
-      const level = labels.length - lines.length + index;
-      return desc && level >= 1 ? [{ path: labels.slice(0, level), desc, entry }] : [];
+  let notes: Note[] = [];
+  const hint = document.createElement('div');
+  hint.className = 'which-key';
+  hint.hidden = true;
+  corner.append(hint);
+  const apply = (next: KeymapPayload) => {
+    entries = next.bindings.map((binding) => ({
+      ...binding,
+      run: () => { void call('key', binding.id).catch(console.error); },
+    }));
+    globals = entries.filter((entry) => answersIn(entry));
+    globalTries = triesOf(globals, { leader, fields: 'all' });
+    pages = new Map();
+    notes = entries.flatMap((entry) => {
+      const lines = Array.isArray(entry.desc) ? entry.desc.slice(0, -1) : [];
+      if (!lines.length) return [];
+      const labels = labelsOf(entry.keys);
+      return lines.flatMap((desc, index) => {
+        const level = labels.length - lines.length + index;
+        return desc && level >= 1 ? [{ path: labels.slice(0, level), desc, entry }] : [];
+      });
     });
-  });
+    hint.hidden = true;
+    hint.replaceChildren();
+  };
+  apply(config);
   /** Every line written for one prefix by a layer that answers here, so `g` can be git and goto at once. */
   const namesAt = (labels: string[]) => {
     const path = labels.join(' ');
@@ -87,10 +107,6 @@ export function bindWindowKeys(config: KeymapPayload, corner: HTMLElement) {
       .filter((note) => note.path.join(' ') === path && answersIn(note.entry, answering))
       .map((note) => note.desc))].join(' · ');
   };
-  const hint = document.createElement('div');
-  hint.className = 'which-key';
-  hint.hidden = true;
-  corner.append(hint);
   const onPrefix = (node: TrieNode<RunnableBinding> | undefined, labels: string[]) => {
     if (!node) { hint.hidden = true; return; }
     const head = document.createElement('div');
@@ -127,8 +143,11 @@ export function bindWindowKeys(config: KeymapPayload, corner: HTMLElement) {
     return true;
   };
   const unbind = bindTries(document.documentElement, triesFor, { prefix: onPrefix, before: onBefore, timeout: config.timeout });
-  return () => {
-    unbind();
-    hint.remove();
+  return {
+    update: apply,
+    dispose: () => {
+      unbind();
+      hint.remove();
+    },
   };
 }

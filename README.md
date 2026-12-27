@@ -45,7 +45,7 @@
 窗口与工作区接口：
 
 - `workspaces()` 返回所有工作区插件当前提供的工作区列表。
-- `createWindow({ workspaceId?, title?, position? })` 创建子窗口并返回窗口 id。`position` 可以是 `left`、`right`、`fill`、`center`（居中默认大小），缺省 `center`；提供 `workspaceId` 时窗口固定显示该工作区，否则打开完整窗口。
+- `createWindow({ workspaceId?, title?, position? })` 创建子窗口并返回窗口 id。`position` 可以是 `left`、`right`、`fill`、`center`（居中默认大小），缺省 `center`；提供 `workspaceId` 时窗口固定显示该工作区，否则打开完整窗口。子窗口编号从 1 开始按最小空闲编号分配，关闭后释放；1–9 号窗口支持快捷键切换，10 号及以上仍保留编号但不注册快捷切换。独立工作区窗口的标题栏最前方会显示该编号，工作区信息排列在其后。
 - `moveWindow(position, { workspaceId?, windowId? })` 将子窗口移到 `left`、`right`、`fill` 或 `center`；未指定目标时，移动执行该次绑定的子窗口。
 - `toggleMain()` 和 `toggleSidebar()` 分别触发窗口右上角的主区域收起按钮与右侧边栏按钮。
 - `closeWindow()` 关闭执行该次绑定的当前窗口。
@@ -69,8 +69,13 @@ Core 自带的键位（都是 `global`）：
 | 键 | 作用 |
 | --- | --- |
 | `<leader>ut` | 选择主题 |
+| `<leader>w0` | 切换到主窗口 |
+| `<leader>w1` 至 `<leader>w9` | 切换到对应编号的子窗口 |
 | `<C-h>` | 焦点左移一格 |
 | `<C-l>` | 焦点右移一格 |
+
+1–9 号子窗口打开时自动注册对应的 `<leader>w<number>`，关闭后移除；该编号可被后续子窗口复用。`init.ts` 中的
+同名绑定仍按优先级覆盖 Core 自带键位。
 
 焦点在终端中时同样可用：Ctrl+h 移到工作区侧栏，Ctrl+l 回到终端，再按一次移到右侧边栏的标签页，再按 Ctrl+h 回到终端。
 `<C-h>` 与 `<C-l>` 会覆盖终端原有的 Ctrl+h（退格）和 Ctrl+l（清屏）；如要改用其他动作，可在 `init.ts` 中用同一序列绑定，

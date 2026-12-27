@@ -74,7 +74,11 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
   const rowsByProvider = new Map<string, Set<string>>();
   let providerFront: string | undefined;
   const providerFronts = new Map<string, string>();
-  let windowNumber = 0;
+  const windowNumberById = new Map<string, number>();
+  const windowIdByNumber = new Map<number, string>();
+  const windowLabelById = new Map<string, string>();
+  let windowSequence = 0;
+  let syncWindowKeys = () => {};
   // The window the person last worked in owns which workspace a provider treats as in front.
   let focusedWindow = 'main';
   let closingMain = false;
@@ -130,10 +134,27 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     if (active) deliverActive(window, active);
   };
   const broadcastDetached = () => deliver('core:detached', [...detachedByWorkspace.keys()]);
+  const allocateWindowNumber = (windowId: string, label?: string) => {
+    let number = 1;
+    while (windowIdByNumber.has(number)) number += 1;
+    windowNumberById.set(windowId, number);
+    windowIdByNumber.set(number, windowId);
+    if (label) windowLabelById.set(windowId, label);
+    return number;
+  };
+  const releaseWindowNumber = (windowId: string) => {
+    const number = windowNumberById.get(windowId);
+    if (number !== undefined) {
+      windowNumberById.delete(windowId);
+      if (windowIdByNumber.get(number) === windowId) windowIdByNumber.delete(number);
+    }
+    windowLabelById.delete(windowId);
+  };
   const closeChild = (windowId: string) => {
     const workspaceId = detachedByWindow.get(windowId);
     const wasFocused = focusedWindow === windowId;
     childWindows.delete(windowId);
+    releaseWindowNumber(windowId);
     if (workspaceId !== undefined) {
       detachedByWindow.delete(windowId);
       detachedByWorkspace.delete(workspaceId);
@@ -147,6 +168,7 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
       restoreFocusAfterClose?.();
     }
     if (workspaceId !== undefined) broadcastDetached();
+    syncWindowKeys();
   };
   const broadcast = (topic: string, data: unknown, source?: string, channel: 'global' | 'window' | 'ui' = 'global'): boolean => {
     const scope = windowScope.getStore();
@@ -283,8 +305,10 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
         return existing;
       }
     }
-    const windowId = `window-${++windowNumber}`;
+    const windowId = `window-${++windowSequence}`;
+    allocateWindowNumber(windowId, title);
     childWindows.add(windowId);
+    syncWindowKeys();
     let detachedProvider: string | undefined;
     let clearedWorkspace: string | undefined;
     let clearedProvider: string | undefined;
@@ -453,6 +477,11 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
       node.disconnect();
     }
   };
+  const switchWindow = async (windowId: string) => {
+    if (windowId !== 'main' && !childWindows.has(windowId)) return;
+    focusWindowById(windowId);
+    await focusWindow(windowId);
+  };
   const keymap = keymapOf(host.config.keymap, {
     profile,
     publish: (event, data) => publishEvent(event, data, 'window'),
@@ -474,6 +503,21 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     toggleSidebar: () => deliver(windowTopic('core:toggle-sidebar'), undefined, windowScope.getStore()?.window ?? focusedWindow),
     closeWindow: () => closeWindowById(windowScope.getStore()?.window ?? focusedWindow),
   }, defaultKeys);
+  syncWindowKeys = () => {
+    const bindings: Record<string, unknown> = {
+      '<leader>w0': { desc: ['窗口', '主窗口'], run: () => switchWindow('main') },
+    };
+    for (const [number, windowId] of [...windowIdByNumber].sort(([left], [right]) => left - right)) {
+      if (number > 9) continue;
+      bindings[`<leader>w${number}`] = {
+        desc: ['窗口', windowLabelById.get(windowId) ?? `窗口 ${number}`],
+        run: () => switchWindow(windowId),
+      };
+    }
+    keymap.bind('core:window', bindings);
+  };
+  syncWindowKeys();
+  keymap.subscribe(() => deliver('core:keymap'));
   const methods: Record<string, (window: string, ...args: any[]) => unknown> = {
     publish: (window, event: string, data?: unknown, channel?: unknown) => publishFrom(window, event, data, channel === 'window' ? 'window' : 'global'),
     plugins: async () => (await loaded()).plugins,
@@ -483,6 +527,7 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     config: () => font ? { ...profile, font } : profile,
     keymap: keymap.payload,
     key: (_window, id: string) => keymap.run(id),
+    'window-number': (window) => windowNumberById.get(window) ?? (window === 'main' ? 0 : undefined),
     'prompt-answer': (_window, id: number, value: unknown) => {
       const pending = asking.get(id);
       if (!pending) return;
@@ -548,12 +593,14 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
   const handleWindowClosed = (window: string) => {
     if (window === 'main') {
       focusedWindow = 'main';
+      for (const windowId of [...windowNumberById.keys()]) releaseWindowNumber(windowId);
       childWindows.clear();
       detachedByWindow.clear();
       detachedByWorkspace.clear();
       windowWorkspace.clear();
       windowProvider.clear();
       settleAsks();
+      syncWindowKeys();
       return;
     }
     closeChild(window);
