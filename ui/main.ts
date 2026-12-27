@@ -41,7 +41,10 @@ async function start() {
     titlebar.className = 'desktop-titlebar';
     const status = document.createElement('div');
     status.className = 'desktop-titlebar-status';
-    const windowNumber = await call<number | undefined>('window-number').catch(() => undefined);
+    const windowNumber = await call<number | undefined>('window-number').catch(() => {
+      // A shell without window-number omits the badge; the window still opens.
+      return undefined;
+    });
     if (windowNumber !== undefined) {
       const badge = document.createElement('span');
       badge.className = 'titlebar-window-number';
@@ -117,7 +120,7 @@ async function start() {
   const mainToggle = document.createElement('button');
   mainToggle.className = 'sidebar-toggle main-toggle';
   mainToggle.textContent = '◧';
-  mainToggle.setAttribute('aria-label', '切换 terminal-agent');
+  mainToggle.setAttribute('aria-label', '切换主区域');
   mainToggle.setAttribute('aria-expanded', 'true');
   const setMainCollapsed = (collapsed: boolean, focusPage = true) => {
     mainCollapsed = collapsed;

@@ -17,7 +17,10 @@ export function agentDownload(disposers: Dispose[]) {
   retry.textContent = '重试';
   retry.onclick = () => {
     retry.disabled = true;
-    void call('agent-retry').catch(() => {});
+    void call('agent-retry').catch(() => {
+      // The download failure already reaches the pane through core:agent; re-enable for another press.
+      retry.disabled = false;
+    });
   };
   element.append(label, reason, retry);
   disposers.push(window.wangcai.subscribe('core:agent', (value) => {

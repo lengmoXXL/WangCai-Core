@@ -31,7 +31,7 @@ export interface KeyContext {
   request(id: string, method: string, params?: unknown): Promise<unknown>;
   send(topic: string, data?: unknown): void;
   open(url: string): Promise<unknown>;
-  /** The machine of the workspace in front, and nothing when no workspace is in front. */
+  /** The machine of the workspace in front, falling back to the machine last reported by `workspace:active`. */
   machine(): Machine | undefined;
   /** Runs one program on a machine and waits for it to end: `machine()`, a `{ host }` written here, or nothing for the
    * machine Core runs on. The directory it runs in is `/` unless the call names one. */
@@ -170,15 +170,13 @@ export function keymapOf(input: KeymapInput | undefined, calls: Omit<KeyContext,
   const runtimeOwners = new Map<string, Set<string>>();
   const borrowed = new Map<string, Entry>();
   const listeners = new Set<() => void>();
-  const snapshot = (): KeymapPayload => ({
-    leader: typeof leader === 'string' && leader ? leader : '<C-Space>',
-    // Undefined when init.ts sets none, since the engine's own default is the only place the wait is decided.
-    timeout: typeof timeout === 'number' && timeout > 0 ? timeout : undefined,
-    bindings: [...built.values(), ...runtime.values(), ...borrowed.values(), ...own.values()].map(entry => entry.binding),
-  });
-  const notify = () => { for (const listener of listeners) listener(); };
   return {
-    payload: snapshot,
+    payload: () => ({
+      leader: typeof leader === 'string' && leader ? leader : '<C-Space>',
+      // Undefined when init.ts sets none, since the engine's own default is the only place the wait is decided.
+      timeout: typeof timeout === 'number' && timeout > 0 ? timeout : undefined,
+      bindings: [...built.values(), ...runtime.values(), ...borrowed.values(), ...own.values()].map(entry => entry.binding),
+    }),
     async run(id) {
       const entry = built.get(id) ?? runtime.get(id) ?? borrowed.get(id) ?? own.get(id);
       if (!entry) return;
@@ -203,7 +201,7 @@ export function keymapOf(input: KeymapInput | undefined, calls: Omit<KeyContext,
       } else {
         runtimeOwners.delete(owner);
       }
-      notify();
+      for (const listener of listeners) listener();
     },
     clear() {
       borrowed.clear();

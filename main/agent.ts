@@ -92,7 +92,10 @@ export function agentInstaller(storage: string, network: Network, download: (sta
         child.stderr.on('data', (chunk: Buffer) => { stderr += chunk; });
         child.on('error', reject);
         child.on('close', (code) => code === 0 ? resolve() : reject(new Error(stderr.trim() || `写入 agent 失败（ssh 退出码 ${code}）`)));
-        child.stdin.on('error', () => {});
+        child.stdin.on('error', (error: Error & { code?: string }) => {
+          // ssh exiting before consuming stdin reports EPIPE here; close/error already rejects this promise.
+          if (error.code !== 'EPIPE') console.error('Write agent binary:', error);
+        });
         child.stdin.end(binary);
       });
     },
@@ -155,6 +158,10 @@ async function publishedDigest(url: string, network: Network, signal?: AbortSign
 
 /** Whether the agent at `path` is the release this Core drives. */
 async function reports(path: string) {
-  const { stdout } = await exec(path, ['--version']).catch(() => ({ stdout: '' }));
+  const { stdout } = await exec(path, ['--version']).catch((error: NodeJS.ErrnoException) => {
+    // A missing binary is simply not the release Core drives; other probe failures are worth reporting.
+    if (error.code !== 'ENOENT') console.error(`Probe agent ${path}:`, error);
+    return { stdout: '' };
+  });
   return stdout.trim() === `wangcai ${VERSION}`;
 }

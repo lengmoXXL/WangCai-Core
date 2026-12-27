@@ -58,7 +58,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     if (selectedByWorkspace.get(workspaceId) === plugin) return;
     if (plugin === undefined) selectedByWorkspace.delete(workspaceId);
     else selectedByWorkspace.set(workspaceId, plugin);
-    void call('save-selected-tab', workspaceId, plugin ?? null);
+    void call('save-selected-tab', workspaceId, plugin ?? null).catch(console.error);
   };
   let collapsed = false;
   const tabs = new Map<string, Tab>();
@@ -96,7 +96,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
   // The saved record order is how the global tab order survives a restart, so write it in pluginOrder.
   const save = () => {
     const entries = [...records.values()].sort((a, b) => rankOf(a.plugin) - rankOf(b.plugin));
-    void call('save-tabs', entries);
+    void call('save-tabs', entries).catch(console.error);
   };
   const syncOrder = () => {
     const sorted = [...tabs.values()].sort((a, b) => rankOf(a.plugin) - rankOf(b.plugin));

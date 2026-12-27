@@ -35,9 +35,9 @@ export async function mountPlugin(main: HTMLElement, plugin: PluginInfo, profile
   const { scopeRoot, page } = pluginPage(id, 'plugin');
   main.append(scopeRoot);
   const notify: UiContext['notify'] = {
-    info: (message) => void call('notify', id, 'info', message),
-    warn: (message) => void call('notify', id, 'warn', message),
-    error: (message) => void call('notify', id, 'error', message),
+    info: (message) => void call('notify', id, 'info', message).catch(console.error),
+    warn: (message) => void call('notify', id, 'warn', message).catch(console.error),
+    error: (message) => void call('notify', id, 'error', message).catch(console.error),
   };
   const fail = async (message: string, undo?: Dispose) => {
     notify.error(message);
@@ -55,9 +55,9 @@ export async function mountPlugin(main: HTMLElement, plugin: PluginInfo, profile
     return () => { if (subscriptions.delete(off)) off(); };
   };
   const logger = (name?: string): Logger => ({
-    info: (message) => void call('log', id, name, 'info', message),
-    warn: (message) => void call('log', id, name, 'warn', message),
-    error: (message) => void call('log', id, name, 'error', message),
+    info: (message) => void call('log', id, name, 'info', message).catch(console.error),
+    warn: (message) => void call('log', id, name, 'warn', message).catch(console.error),
+    error: (message) => void call('log', id, name, 'error', message).catch(console.error),
   });
   const context: UiContext = {
     global: {

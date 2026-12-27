@@ -137,7 +137,10 @@ export function registerProtocols(host: Pick<CoreHost, 'protocol' | 'fetch' | 'o
     }
     const target = externalTarget(request.url);
     if (!target) return new Response('Not found', { status: 404 });
-    await host.openExternal(target.toString()).catch(() => undefined);
+    await host.openExternal(target.toString()).catch((error: unknown) => {
+      // A failed browser launch must still keep the preview document, so the 204 answer stays.
+      console.error('Open external link:', error);
+    });
     // A 204 keeps the iframe's current document and state instead of replacing it with a restore page.
     return new Response(null, { status: 204 });
   });

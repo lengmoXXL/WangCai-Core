@@ -12,7 +12,9 @@ const electronScreen = () => {
   if (!process.versions.electron) return undefined;
   try {
     return (createRequire(__filename)('electron') as { screen?: HostScreen }).screen;
-  } catch {
+  } catch (error) {
+    // Electron is present but its screen module could not be loaded; placement reports it when used.
+    console.error('Electron screen unavailable:', error);
     return undefined;
   }
 };
@@ -113,7 +115,12 @@ export const createWindowManager = ({ host, background, dispatch, closed, before
       else win.webContents.selectAll();
     });
     win.webContents.setWindowOpenHandler(({ url }) => {
-      if (/^https?:/i.test(url)) void host.openExternal(url).catch(() => undefined);
+      if (/^https?:/i.test(url)) {
+        void host.openExternal(url).catch((error: unknown) => {
+          // The new-window request is denied either way; report why the browser could not open it.
+          console.error('Open external link:', error);
+        });
+      }
       return { action: 'deny' };
     });
     win.webContents.on('will-navigate', (event) => event.preventDefault());
@@ -126,7 +133,12 @@ export const createWindowManager = ({ host, background, dispatch, closed, before
       // Wrapped external links go to the preview scheme handler, which opens the browser and keeps the document.
       if (externalTarget(event.url)) return;
       event.preventDefault();
-      if (/^https?:/i.test(event.url)) void host.openExternal(event.url).catch(() => undefined);
+      if (/^https?:/i.test(event.url)) {
+        void host.openExternal(event.url).catch((error: unknown) => {
+          // Navigation is blocked either way; report why the browser could not open the link.
+          console.error('Open external link:', error);
+        });
+      }
     });
   };
 

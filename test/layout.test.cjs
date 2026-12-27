@@ -2,12 +2,12 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { withWindow } = require('@lengmoxxl/wangcai-testkit');
 
-test('the agent toggle collapses the main pane and hands its width to the sidebar', { timeout: 180000 }, () => withWindow('wangcai-main-collapse', {}, async ({ page }) => {
-  const mainToggle = page.getByRole('button', { name: '切换 terminal-agent' });
+test('the main pane toggle collapses the main pane and hands its width to the sidebar', { timeout: 180000 }, () => withWindow('wangcai-main-collapse', {}, async ({ page }) => {
+  const mainToggle = page.getByRole('button', { name: '切换主区域' });
   const sidebarToggle = page.getByRole('button', { name: '切换右侧栏' });
   const mainToggleBox = await mainToggle.boundingBox();
   const sidebarToggleBox = await sidebarToggle.boundingBox();
-  assert.ok(mainToggleBox.x + mainToggleBox.width <= sidebarToggleBox.x, 'the agent toggle sits left of the tab toggle');
+  assert.ok(mainToggleBox.x + mainToggleBox.width <= sidebarToggleBox.x, 'the main pane toggle sits left of the tab toggle');
   await sidebarToggle.click();
   await page.locator('.sidebar-right').waitFor({ state: 'visible' });
   const before = await page.locator('.sidebar-right').boundingBox();

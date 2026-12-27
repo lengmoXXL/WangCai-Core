@@ -126,6 +126,7 @@ test('init.ts creates, moves and closes child windows and triggers both pane tog
     });
     assert.deepEqual(errors, []);
   } finally {
+    // The case may have closed its window already.
     await close().catch(() => {});
   }
 }));
@@ -135,6 +136,7 @@ test('init.ts closes the main window with the configured key', { timeout: 180000
   const { page } = await open();
   const errors = watch(page);
   await page.locator('.workspace[data-workspace="w1"]').waitFor();
+  // The key closes the page, so the press promise may reject as its target disappears.
   await press(page, 'Control+Space', 'w', 'x').catch(() => {});
   await until(() => page.isClosed());
   assert.deepEqual(errors, []);

@@ -278,7 +278,11 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     const window = windowScope.getStore()?.window ?? focusedWindow;
     for (const info of (await loaded()).plugins) {
       if (!info.workspaces || info.error) continue;
-      const reply = await requestFrom(window, info.id, 'workspaces').catch(() => undefined);
+      const reply = await requestFrom(window, info.id, 'workspaces').catch((error: unknown) => {
+        // A provider that cannot answer is skipped; the other providers' rows still load.
+        console.error(`Workspaces from ${info.id}:`, error);
+        return undefined;
+      });
       if (Array.isArray(reply)) rows.push(...reply as WorkspaceRow[]);
     }
     return rows;
@@ -345,7 +349,13 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
       closeChild(windowId);
       if (clearedWorkspace !== undefined) {
         const provider = windowProvider.get(window) ?? detachedProvider;
-        if (provider) await windowScope.run({ window }, () => request(provider, 'workspace-select', { id: clearedWorkspace })).catch(() => {});
+        if (provider) {
+          await windowScope.run({ window }, () => request(provider, 'workspace-select', { id: clearedWorkspace }))
+            .catch((error: unknown) => {
+              // The failed open is already being thrown below; a failed rollback still leaves the window returned.
+              console.error('Restore workspace selection:', error);
+            });
+        }
       }
       throw error;
     }
@@ -378,8 +388,15 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
       const providerId = windowProvider.get(window) ?? providerOfWorkspace(workspaceId);
       if (!providerId) return;
       windowProvider.set(window, providerId);
-      await windowScope.run({ window }, () => request(providerId, 'workspace-select', { id: workspaceId })).catch(() => {});
-    }).catch(() => {});
+      await windowScope.run({ window }, () => request(providerId, 'workspace-select', { id: workspaceId }))
+        .catch((error: unknown) => {
+          // Focus still moves; a provider that cannot select its workspace is reported and retried on the next focus.
+          console.error('Focus workspace selection:', error);
+        });
+    }).catch((error: unknown) => {
+      // One failed focus step must not stop later focus changes queued after it.
+      console.error('Focus workspace:', error);
+    });
     return focusQueue;
   };
   const focusWindow = async (window: string) => {
@@ -394,7 +411,11 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     const front = focusedWindow;
     const frontWorkspace = windowWorkspace.get(front);
     if (!frontWorkspace || frontWorkspace === selected || windowProvider.get(front) !== providerId) return;
-    await windowScope.run({ window: front }, () => request(providerId, 'workspace-select', { id: frontWorkspace })).catch(() => {});
+    await windowScope.run({ window: front }, () => request(providerId, 'workspace-select', { id: frontWorkspace }))
+      .catch((error: unknown) => {
+        // The selection request from another window still stands; report why restoring it failed.
+        console.error('Restore focused workspace:', error);
+      });
   };
   const publishFrom = async (window: string, event: string, data?: unknown, channel: 'global' | 'window' = 'global') => {
     if (channel === 'window') {

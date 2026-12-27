@@ -48,7 +48,11 @@ export async function workspaceSidebar(options: {
   const rowsByProvider = new Map(providers.map((id) => [id, [] as WorkspaceRow[]]));
   const allRows = () => [...rowsByProvider.values()].flat();
   const servedRows = () => pinned === undefined ? allRows() : allRows().filter((row) => row.id === pinned);
-  let detached = new Set<string>(await call<string[]>('detached').catch(() => []));
+  let detached = new Set<string>(await call<string[]>('detached').catch((error: unknown) => {
+    // A failed lookup leaves all rows selectable; the next detached event corrects them.
+    console.error(error);
+    return [];
+  }));
   // A detached workspace is greyed in its parent and only usable in its own window.
   const isDetached = (id: string) => detached.has(id) && id !== pinned;
   const selectable = (row: WorkspaceRow) => !isDetached(row.id);
@@ -368,7 +372,7 @@ export async function workspaceSidebar(options: {
 
   const saveGroupsAndDraw = () => {
     if (pinned !== undefined) return;
-    void call('save-groups', groups);
+    void call('save-groups', groups).catch(console.error);
     showRows();
   };
   // A row joins the group it was filed into, if any, and leaves the one it was in. The write at the end also carries
@@ -620,7 +624,7 @@ export async function workspaceSidebar(options: {
     // focus is.
     const fold = () => {
       group.collapsed = !group.collapsed;
-      if (pinned === undefined) void call('save-groups', groups);
+      if (pinned === undefined) void call('save-groups', groups).catch(console.error);
       list.hidden = group.collapsed;
       bar.setAttribute('aria-expanded', String(!group.collapsed));
     };
@@ -687,10 +691,10 @@ export async function workspaceSidebar(options: {
       const element = rowOf(row.id);
       if (element) markDetached(element, row.id);
     }
-    if (changed && pinned === undefined) void refreshRows();
+    if (changed && pinned === undefined) void refreshRows().catch(console.error);
   };
 
-  disposers.push(window.wangcai.subscribe('workspaces', () => void refreshRows()));
+  disposers.push(window.wangcai.subscribe('workspaces', () => void refreshRows().catch(console.error)));
   disposers.push(window.wangcai.subscribe('core:detached', (value) => {
     if (Array.isArray(value)) applyDetached(value as string[]);
   }));
@@ -718,7 +722,7 @@ export async function workspaceSidebar(options: {
     if (element) paintGit(element, git);
     if (id === pinned) syncTitlebar();
   }));
-  void refreshRows();
+  void refreshRows().catch(console.error);
 
   const pageInFront = () => {
     const provider = workspaceOf(active)?.provider;

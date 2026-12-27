@@ -115,6 +115,7 @@ test('detached windows get reusable numbers, switch with leader w<number>, and s
       await until(async () => (await focusCalls()).at(-1) === 'main');
       assert.deepEqual(errors, []);
     } finally {
+      // Teardown may race a window that already closed during the case.
       await close().catch(() => {});
     }
   }));
@@ -190,6 +191,7 @@ test('window numbers above 9 keep their number without a shortcut and still recy
       await until(async () => JSON.stringify(await windowKeys(page)) === JSON.stringify(keys));
       assert.deepEqual(errors, []);
     } finally {
+      // Teardown may race a window that already closed during the case.
       await close().catch(() => {});
     }
   }));

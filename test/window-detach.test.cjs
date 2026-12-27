@@ -21,7 +21,7 @@ const provider = plugin('provider', {
   ui.handle('workspace-create', () => {
     const row = { id: 'w' + (++n), label: 'ws' + n, machine: 'local', running: true };
     rows.push(row);
-    void report(row.id);
+    void report(row.id).catch(console.error);
     return { id: row.id };
   });
   ui.handle('workspace-select', ({ id }) => report(id));
@@ -30,7 +30,7 @@ const provider = plugin('provider', {
     if (active?.id === id) active = undefined;
     return global.publish('workspaces', rows);
   });
-  global.subscribe('workspace:query', () => { void report(active?.id); });
+  global.subscribe('workspace:query', () => { void report(active?.id).catch(console.error); });
 };`,
   'ui.js': `export const title = '工作区';
 export function mount(container, { global }) {
@@ -139,6 +139,7 @@ test('a workspace moves into a detached window, greys in the main window and ret
       await Promise.race([secondDetachedClosed, new Promise((_, reject) => setTimeout(() => reject(new Error('the detached window did not close with the main window')), 15000))]);
       assert.deepEqual(errors, []);
     } finally {
+      // The main window was already closed by the case.
       await close().catch(() => {});
     }
   }));
@@ -172,6 +173,7 @@ test('Ctrl+h in a detached window hands the keys to the main workspace sidebar',
       assert.equal(await page.evaluate(() => window.wangcai.call('request', 'provider', 'active')), 'w2', 'the focused main window takes over');
       assert.deepEqual(errors, []);
     } finally {
+      // Teardown may race a window that already closed during the case.
       await close().catch(() => {});
     }
   }));
@@ -236,6 +238,7 @@ test('a plugin ui topic stays separate from global workspace events', { timeout:
       assert.deepEqual(await page.evaluate(() => window.received), ['ui:ui', 'global:w1']);
       assert.deepEqual(errors, []);
     } finally {
+      // Teardown may race a window that already closed during the case.
       await close().catch(() => {});
     }
   }));
@@ -262,7 +265,7 @@ test('a detached window collapses its main pane into the tab sidebar', { timeout
       const background = await detached.evaluate(() => getComputedStyle(document.body).backgroundColor);
       assert.equal(await detached.locator('.desktop-titlebar').evaluate((element) => getComputedStyle(element).backgroundColor), background, 'the detached titlebar shares the window background');
       assert.equal(await detached.locator('.sidebar-tabs').evaluate((element) => getComputedStyle(element).backgroundColor), background, 'the detached tab strip shares the window background');
-      const mainToggle = detached.getByRole('button', { name: '切换 terminal-agent' });
+      const mainToggle = detached.getByRole('button', { name: '切换主区域' });
       await detached.locator('.sidebar-right').waitFor({ state: 'visible' });
       await mainToggle.click();
       await detached.locator('.desktop-main').waitFor({ state: 'hidden' });
@@ -284,6 +287,7 @@ test('a detached window collapses its main pane into the tab sidebar', { timeout
       assert.equal(await mainToggle.getAttribute('aria-expanded'), 'true');
       assert.deepEqual(errors, []);
     } finally {
+      // Teardown may race a window that already closed during the case.
       await close().catch(() => {});
     }
   }));
@@ -346,6 +350,7 @@ test('cross-plugin events from a window stay on that window channel', { timeout:
       assert.ok((await received(detached)).includes('shared:w1:working'), 'shared workspace state still reaches every window');
       assert.deepEqual(errors, []);
     } finally {
+      // Teardown may race a window that already closed during the case.
       await close().catch(() => {});
     }
   }));
