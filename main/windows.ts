@@ -47,7 +47,6 @@ export const createWindowManager = ({ host, background, dispatch, closed, before
   const screen = browser.screen ?? electronScreen();
   const windows = new Map<string, HostWindow>();
   const windowIds = new Map<number, string>();
-  const fullscreenStates = new Map<string, boolean>();
   const minSizes = new Map<string, { width: number; height: number }>();
   const pendingPlace = new Map<string, WindowBounds>();
   const statePath = join(host.paths.storage, 'window-state.json');
@@ -69,13 +68,11 @@ export const createWindowManager = ({ host, background, dispatch, closed, before
   const registerWindow = (id: string, win: HostWindow) => {
     windows.set(id, win);
     windowIds.set(win.webContents.id, id);
-    fullscreenStates.set(id, false);
   };
 
   const releaseWindow = (id: string, contentId: number) => {
     windows.delete(id);
     windowIds.delete(contentId);
-    fullscreenStates.delete(id);
     minSizes.delete(id);
     pendingPlace.delete(id);
   };
@@ -95,9 +92,8 @@ export const createWindowManager = ({ host, background, dispatch, closed, before
   };
 
   const attachWindow = (id: string, win: HostWindow) => {
-    win.on('enter-full-screen', () => { fullscreenStates.set(id, true); send(fullscreenTopic, true, id); });
+    win.on('enter-full-screen', () => { send(fullscreenTopic, true, id); });
     win.on('leave-full-screen', () => {
-      fullscreenStates.set(id, false);
       send(fullscreenTopic, false, id);
       const bounds = pendingPlace.get(id);
       if (bounds) {
@@ -266,6 +262,9 @@ export const createWindowManager = ({ host, background, dispatch, closed, before
     focus,
     close: (id: string) => { windows.get(id)?.close(); },
     reload: () => { for (const win of windows.values()) if (!win.isDestroyed()) win.webContents.reload(); },
-    fullscreen: (id = 'main') => fullscreenStates.get(id) ?? false,
+    fullscreen: (id = 'main') => {
+      const win = windows.get(id);
+      return win && !win.isDestroyed() ? win.isFullScreen() : false;
+    },
   };
 };

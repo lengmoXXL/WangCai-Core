@@ -158,6 +158,9 @@ test('child windows open at screen positions and move between them', async () =>
   assert.equal(left.fullscreen, false, 'moving leaves native fullscreen');
   assert.deepEqual(left.bounds, { ...workArea });
   assert.equal(await openAt('plain', undefined).then((win) => win.loaded), 'wangcai-core://core/index.html');
+  // A window can be full screen before any enter-full-screen event reaches the manager.
+  fill.fullscreen = true;
+  assert.equal(manager.fullscreen('fill'), true);
 });
 
 test('a small work area lowers the minimum size to fit the position', async () => {
