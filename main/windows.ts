@@ -46,6 +46,7 @@ export const createWindowManager = ({ host, background, dispatch, closed, before
   const browser = host.browser;
   const screen = browser.screen ?? electronScreen();
   const windows = new Map<string, HostWindow>();
+  const closing = new Set<string>();
   const windowIds = new Map<number, string>();
   const minSizes = new Map<string, { width: number; height: number }>();
   const pendingPlace = new Map<string, WindowBounds>();
@@ -72,6 +73,7 @@ export const createWindowManager = ({ host, background, dispatch, closed, before
 
   const releaseWindow = (id: string, contentId: number) => {
     windows.delete(id);
+    closing.delete(id);
     windowIds.delete(contentId);
     minSizes.delete(id);
     pendingPlace.delete(id);
@@ -260,7 +262,12 @@ export const createWindowManager = ({ host, background, dispatch, closed, before
     },
     place,
     focus,
-    close: (id: string) => { windows.get(id)?.close(); },
+    close: (id: string) => {
+      const win = windows.get(id);
+      if (!win || win.isDestroyed() || closing.has(id)) return;
+      closing.add(id);
+      win.close();
+    },
     reload: () => { for (const win of windows.values()) if (!win.isDestroyed()) win.webContents.reload(); },
     fullscreen: (id = 'main') => {
       const win = windows.get(id);
