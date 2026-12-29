@@ -69,9 +69,11 @@ const mockWorkspace = ({ id = 'workspace', rows = [], keys, ui, active } = {}) =
   // Core selects a row after it creates one and after a refresh, so this answers those calls where a mock has nothing to
   // select: a missing method only leaves an 'Unknown plugin method' on the console.
   ui.handle('workspace-select', () => { if (active) void global.publish('workspace:active', active); });
-  ui.handle('workspace-create', () => {
+  ui.handle('workspace-create', ({ after } = {}) => {
     const row = { ...template, id: \`w\${rows.length + 1}\` };
-    rows.push(row);
+    const at = rows.findIndex((item) => item.id === after);
+    if (at < 0) rows.push(row);
+    else rows.splice(at + 1, 0, row);
     return { id: row.id };
   });
   ui.handle('workspace-close', ({ id }) => {

@@ -695,6 +695,29 @@ export async function workspaceSidebar(options: {
   };
 
   disposers.push(window.wangcai.subscribe('workspaces', () => void refreshRows().catch(console.error)));
+  // A workspace created right after another joins that row's group, so it stays beside it in the list. An ungrouped
+  // row pushes the groups below it down, keeping them between the same rows.
+  disposers.push(window.wangcai.subscribe('core:workspace-after', (value) => {
+    const { id, after } = value as { id?: unknown; after?: unknown };
+    if (pinned !== undefined || typeof id !== 'string' || typeof after !== 'string') return;
+    const group = groups.find((item) => item.workspaces.includes(after));
+    if (group) {
+      if (group.workspaces.includes(id)) return;
+      const at = group.workspaces.indexOf(after);
+      group.workspaces.splice(at + 1, 0, id);
+      group.collapsed = false;
+      saveGroupsAndDraw();
+      return;
+    }
+    const grouped = new Set(groups.flatMap((item) => item.workspaces));
+    const topRows = [...rowsByProvider.values()].flat().filter((row) => !grouped.has(row.id));
+    const index = topRows.findIndex((row) => row.id === after) + 1;
+    if (index === 0) return;
+    for (const item of groups) {
+      if (item.after !== undefined && item.after >= index) item.after += 1;
+    }
+    saveGroupsAndDraw();
+  }));
   disposers.push(window.wangcai.subscribe('core:detached', (value) => {
     if (Array.isArray(value)) applyDetached(value as string[]);
   }));

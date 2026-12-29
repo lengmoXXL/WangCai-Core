@@ -450,6 +450,8 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
         if (creating) {
           windowWorkspace.set(window, selected);
           windowProvider.set(window, id);
+          const after = (params as { after?: unknown } | undefined)?.after;
+          if (typeof after === 'string' && after !== selected) deliver('core:workspace-after', { id: selected, after });
         }
         if ((activeSent.get(window) ?? 0) === before) replayActive(window, selected);
         await restoreFocused(id, selected);
