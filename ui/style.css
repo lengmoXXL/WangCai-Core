@@ -156,6 +156,7 @@ body { background: var(--wc-background); color: var(--wc-foreground); font-famil
 #root.main-collapsed .desktop-main,
 #root.main-collapsed .desktop-main + .sidebar-divider { display: none; }
 #root.main-collapsed .sidebar-right { flex: 1 1 auto; width: auto !important; min-width: 260px; }
+#root.main-collapsed .sidebar-right::after { border-radius: var(--wc-pane-corner); }
 /* A menu that a right-click opens carries a scrim, because the click that opened it would dismiss a popover. */
 .menu-scrim { position: fixed; inset: 0; z-index: 5; -webkit-app-region: no-drag; }
 .view-menu { position: fixed; inset: auto; margin: 0; padding: 4px; min-width: 120px; border: 1px solid var(--wc-border); border-radius: 5px; background: var(--wc-background); color: var(--wc-foreground); }

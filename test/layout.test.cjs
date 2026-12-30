@@ -17,9 +17,11 @@ test('the main pane toggle collapses the main pane and hands its width to the si
   assert.equal(await page.locator('.sidebar-left').isVisible(), true);
   const after = await page.locator('.sidebar-right').boundingBox();
   assert.ok(after.width > before.width + 100, `the sidebar grew from ${before.width} to ${after.width}`);
+  assert.equal(await page.locator('.sidebar-right').evaluate(right => getComputedStyle(right, '::after').borderRadius), '8px');
   await mainToggle.click();
   await page.locator('.desktop-main').waitFor({ state: 'visible' });
   assert.equal(await mainToggle.getAttribute('aria-expanded'), 'true');
+  assert.equal(await page.locator('.sidebar-right').evaluate(right => getComputedStyle(right, '::after').borderRadius), '0px 8px 8px 0px');
   const restored = await page.locator('.sidebar-right').boundingBox();
   assert.ok(Math.abs(restored.width - before.width) < 2, `the sidebar returned from ${after.width} to ${restored.width}, expected ${before.width}`);
   await mainToggle.click();
