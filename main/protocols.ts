@@ -47,7 +47,7 @@ const previewDocument = ({ family = uiFont, size = 13, lineHeight = 1.6 }: FontC
       const target = event.target instanceof Element ? event.target : document.documentElement;
       target.setAttribute('data-scrolling', '');
       clearTimeout(idle.get(target));
-      idle.set(target, setTimeout(() => target.removeAttribute('data-scrolling'), 700));
+      idle.set(target, setTimeout(() => target.removeAttribute('data-scrolling'), 5000));
     };
     const trackScroll = () => document.addEventListener('scroll', markScroll, { capture: true, passive: true });
     trackScroll();

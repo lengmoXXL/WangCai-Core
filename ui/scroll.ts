@@ -1,4 +1,4 @@
-const SCROLLBAR_IDLE = 700;
+const SCROLLBAR_IDLE = 5000;
 
 /** Marks the element a scroll moves, so Core's scrollbar shows its thumb while it moves and fades it once it rests. */
 export function trackScrollbars() {
