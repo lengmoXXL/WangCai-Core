@@ -5,6 +5,9 @@ import { call } from './bridge';
 import { clampMenu, clearDrop, dragSource, onDragLeave } from './layout';
 import { workspaceOrder, type WorkspaceTarget, type WorkspaceGroupEntry } from './workspace-order';
 
+/** A workspace's agent state, including a blocked run waiting for the user and a failed run. */
+type AgentStatus = WorkspaceStatus | 'blocked' | 'error';
+
 // A div with a role is not a button, so it answers a click and the keys a button would.
 const onActivate = (element: HTMLElement, action: () => void) => {
   element.onclick = action;
@@ -432,15 +435,15 @@ export async function workspaceSidebar(options: {
 
   const gitStates = new Map<string, WorkspaceGit | null>();
   const acknowledged = new Set<string>();
-  const agentStateLabels: Record<WorkspaceStatus, string> = { idle: '空闲', working: '工作中', finished: '已完成' };
+  const agentStateLabels: Record<AgentStatus, string> = { idle: '空闲', working: '工作中', blocked: '等待确认', error: '出错', finished: '已完成' };
 
   // The circle a working workspace turns.
   const FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
   let frame = 0;
   let timer = 0;
   const spinning = () => !closing() && workspaceList.querySelector('.workspace[data-state="working"]') !== null;
-  const markOf = (state: WorkspaceStatus) =>
-    state === 'working' ? FRAMES[frame] : state === 'finished' ? '✓' : '';
+  const markOf = (state: AgentStatus) =>
+    state === 'working' ? FRAMES[frame] : state === 'finished' ? '✓' : state === 'blocked' ? '!' : state === 'error' ? '✗' : '';
   const turn = () => {
     frame = (frame + 1) % FRAMES.length;
     for (const mark of workspaceList.querySelectorAll<HTMLElement>('.workspace[data-state="working"] .state')) mark.textContent = markOf('working');
@@ -451,10 +454,10 @@ export async function workspaceSidebar(options: {
   disposers.push(() => clearTimeout(timer));
 
   const paint = (element: HTMLElement, row: WorkspaceRow) => {
-    const status = row.status ?? 'idle';
+    const status = (row.status ?? 'idle') as AgentStatus;
     // A remembered finish would hide the next one, so any other state drops it.
     if (status !== 'finished') acknowledged.delete(row.id);
-    const drawn = acknowledged.has(row.id) ? 'idle' : status;
+    const drawn: AgentStatus = acknowledged.has(row.id) ? 'idle' : status;
     element.dataset.state = drawn;
     element.setAttribute('aria-label', `${row.label} · ${row.machine} · ${agentStateLabels[drawn]}`);
     element.querySelector<HTMLElement>('.state')!.textContent = markOf(drawn);
@@ -750,10 +753,10 @@ export async function workspaceSidebar(options: {
     if (workspace && selectable(workspace.row)) bringForward(workspace);
   }));
   disposers.push(window.wangcai.subscribe('workspace-status', (value) => {
-    const { id, status } = value as { id: string; status: WorkspaceStatus };
+    const { id, status } = value as { id: string; status: AgentStatus };
     const row = workspaceOf(id)?.row;
     if (!row || (row.status ?? 'idle') === status) return;
-    row.status = status;
+    row.status = status as WorkspaceStatus;
     patchState(row);
   }));
   disposers.push(window.wangcai.subscribe('workspace-git', (value) => {

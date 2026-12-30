@@ -91,6 +91,10 @@ body { background: var(--wc-background); color: var(--wc-foreground); font-famil
 /* The working mark centres in its slot, nudged half a pixel to look it. */
 .workspace[data-state=working] .state { text-align: center; translate: -.5px; }
 .workspace[data-state=finished] .state { color: var(--wc-green); }
+/* A blocked run waits for the user: yellow attention mark, centred like the working spinner. */
+.workspace[data-state=blocked] .state { color: var(--wc-yellow); text-align: center; translate: -.5px; font-weight: 600; }
+/* A failed run keeps its red mark after the output goes quiet. */
+.workspace[data-state=error] .state { color: var(--wc-red); text-align: center; translate: -.5px; }
 .workspace .name, .workspace-group-bar .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace .name { margin-left: var(--wc-workspace-name-gap); color: color-mix(in srgb, var(--wc-foreground) 85%, var(--wc-muted)); }
 .workspace.selected .name { color: var(--wc-foreground); }
