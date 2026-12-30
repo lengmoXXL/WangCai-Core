@@ -27,7 +27,8 @@ export interface WindowMoveOptions {
 export interface KeyContext {
   args?: unknown;
   profile: Profile;
-  publish(event: string, data?: unknown): Promise<unknown>;
+  /** Sends a window event to the calling window, or to a child window when `windowId` is given. */
+  publish(event: string, data?: unknown, windowId?: string): Promise<unknown>;
   request(id: string, method: string, params?: unknown): Promise<unknown>;
   send(topic: string, data?: unknown): void;
   open(url: string): Promise<unknown>;
@@ -45,6 +46,8 @@ export interface KeyContext {
   notify(message: string): void;
   /** Lists the workspaces every workspace provider serves. */
   workspaces(): Promise<WorkspaceRow[]>;
+  /** Describes the sidebar tab in front of the calling window: its workspace and plugin when one is selected. */
+  tabs(): Promise<{ workspaceId?: string; plugin?: string }>;
   /** Creates a child window and returns its id; `position` places it on the screen. */
   createWindow(options?: WindowCreateOptions): Promise<string>;
   /** Moves a child window to a screen position. */

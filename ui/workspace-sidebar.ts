@@ -66,6 +66,14 @@ export async function workspaceSidebar(options: {
   let groups = pinned === undefined ? await call<WorkspaceGroup[]>('groups') : [];
   // The workspace in front.
   let active: string | undefined;
+  let resolveReady: (() => void) | undefined;
+  const ready = new Promise<void>((resolve) => { resolveReady = resolve; });
+  let selecting = 0;
+  const markReady = () => {
+    if (selecting > 0) return;
+    resolveReady?.();
+    resolveReady = undefined;
+  };
   let titleRow: HTMLElement | undefined;
   // The front the provider last reported, which can arrive before the rows that hold it do.
   let reported: string | undefined;
@@ -277,14 +285,22 @@ export async function workspaceSidebar(options: {
     tabs.settle(row.id);
     tabs.takeKeys(pageOf(provider));
     // The provider reports a switch after its listeners have seen it; a click waits for the provider's reply.
-    if (!pendingSelect) queueMicrotask(() => tabs.ready(row.id));
+    if (!pendingSelect) queueMicrotask(() => { tabs.ready(row.id); markReady(); });
   };
   const selectWorkspace = (id: string) => {
     const workspace = workspaceOf(id);
-    if (!workspace || isDetached(id)) return;
+    if (!workspace || isDetached(id)) return Promise.resolve();
     reported = id;
     bringForward(workspace, true);
-    void call('request', workspace.provider, 'workspace-select', { id }).then(() => tabs.ready(id)).catch(console.error);
+    selecting += 1;
+    const settle = () => { selecting -= 1; markReady(); };
+    return call('request', workspace.provider, 'workspace-select', { id }).then(() => {
+      tabs.ready(id);
+      settle();
+    }).catch((error: unknown) => {
+      console.error(error);
+      settle();
+    });
   };
   const activateWorkspace = (id: string) => {
     if (isDetached(id)) {
@@ -331,7 +347,7 @@ export async function workspaceSidebar(options: {
         : previousRows.slice(at + 1).find(canSelect) ?? previousRows.slice(0, at).reverse().find(canSelect);
       const next = neighbor?.dataset.workspace ?? contentIds[0];
       if (next !== undefined) {
-        selectWorkspace(next);
+        await selectWorkspace(next);
         return;
       }
       const hadActive = active !== undefined;
@@ -339,6 +355,7 @@ export async function workspaceSidebar(options: {
       if (hadActive) {
         tabs.settle(undefined);
         showRows(rows, shapeOf(rows));
+        markReady();
         return;
       }
     } else if (front.row.id !== active) {
@@ -349,12 +366,14 @@ export async function workspaceSidebar(options: {
     const shape = shapeOf(rows);
     if (shape === drawnShape) {
       for (const row of rows) if ((row.status ?? 'idle') !== previous.get(row.id)) patchState(row);
+      markReady();
       return;
     }
     // Renames and status updates must not reselect the active tab.
     const sameOrder = ids.length === drawnIds.length && ids.every((id, at) => id === drawnIds[at]);
     showRows(rows, shape);
     if (!sameOrder) tabs.settle(active);
+    markReady();
   };
 
   const refreshRows = () => {
@@ -771,5 +790,5 @@ export async function workspaceSidebar(options: {
     (row ?? workspaceList).focus();
   };
 
-  return { element, reveal, pageInFront, takeKeys };
+  return { element, reveal, pageInFront, takeKeys, ready };
 }

@@ -74,6 +74,8 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
   const rowsByProvider = new Map<string, Set<string>>();
   let providerFront: string | undefined;
   const providerFronts = new Map<string, string>();
+  const readyWindows = new Set<string>();
+  const pendingEvents = new Map<string, Array<{ topic: string; data?: unknown }>>();
   const windowNumberById = new Map<string, number>();
   const windowIdByNumber = new Map<number, string>();
   const windowLabelById = new Map<string, string>();
@@ -161,6 +163,8 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     }
     windowWorkspace.delete(windowId);
     windowProvider.delete(windowId);
+    readyWindows.delete(windowId);
+    pendingEvents.delete(windowId);
     activeSent.delete(windowId);
     settleAsks(windowId);
     if (wasFocused) {
@@ -505,9 +509,29 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     focusWindowById(windowId);
     await focusWindow(windowId);
   };
+  const publishWindow = (window: string, topic: string, data?: unknown) =>
+    windowScope.run({ window }, () => publishEvent(topic, data, 'window'));
+  const sendWindow = (window: string, topic: string, data?: unknown) => {
+    if (window !== 'main' && !childWindows.has(window)) return Promise.resolve();
+    if (window === 'main' || readyWindows.has(window)) return publishWindow(window, topic, data);
+    const queue = pendingEvents.get(window) ?? [];
+    queue.push({ topic, data });
+    pendingEvents.set(window, queue);
+    return Promise.resolve();
+  };
+  const flushWindowReady = (window: string) => {
+    const queued = pendingEvents.get(window);
+    if (!queued?.length) return;
+    pendingEvents.delete(window);
+    for (const entry of queued) void publishWindow(window, entry.topic, entry.data).catch((error: unknown) => {
+      console.error(`Window event ${entry.topic}:`, error);
+    });
+  };
   const keymap = keymapOf(host.config.keymap, {
     profile,
-    publish: (event, data) => publishEvent(event, data, 'window'),
+    publish: (event, data, windowId) => windowId === undefined
+      ? publishEvent(event, data, 'window')
+      : sendWindow(windowId, event, data),
     request: (id, method, params) => {
       const window = windowScope.getStore()?.window;
       return window ? requestFrom(window, id, method, params) : request(id, method, params);
@@ -520,6 +544,12 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     }, exec, notify: (message) => logs.notify('core', 'info', message),
     input: (options) => ask('input', options), pick: (options) => ask('pick', options),
     workspaces: listWorkspaces,
+    tabs: async () => {
+      const window = windowScope.getStore()?.window ?? focusedWindow;
+      const workspaceId = windowWorkspace.get(window);
+      const plugin = workspaceId ? state.selectedTabs.read()[workspaceId] : undefined;
+      return { ...(workspaceId ? { workspaceId } : {}), ...(plugin ? { plugin } : {}) };
+    },
     createWindow: (options) => createChildWindow(windowScope.getStore()?.window ?? focusedWindow, options, 'center'),
     moveWindow: async (position, options) => moveWindowFor(windowScope.getStore()?.window ?? focusedWindow, { ...options, position }),
     toggleMain: () => deliver(windowTopic('core:toggle-main'), undefined, windowScope.getStore()?.window ?? focusedWindow),
@@ -550,6 +580,10 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
     config: () => font ? { ...profile, font } : profile,
     keymap: keymap.payload,
     key: (_window, id: string) => keymap.run(id),
+    'window-ready': (window) => {
+      readyWindows.add(window);
+      flushWindowReady(window);
+    },
     'window-number': (window) => windowNumberById.get(window) ?? (window === 'main' ? 0 : undefined),
     'prompt-answer': (_window, id: number, value: unknown) => {
       const pending = asking.get(id);

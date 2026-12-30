@@ -179,5 +179,7 @@ async function start() {
   disposers.push(tabStrip.dispose);
   // The first workspace can be selected before its plugin draws a page to take the keys.
   if (document.activeElement === document.body) tabStrip.takeKeys();
+  await workspaceColumn.ready;
+  await call('window-ready').catch(console.error);
 }
 void start().catch((error) => { root.textContent = String(error); });

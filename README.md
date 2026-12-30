@@ -23,12 +23,12 @@
 `core:focus-right`、`core:focus-sidebar`、`core:toggle-main`（收起主区域）和 `core:toggle-sidebar`（收起右侧边栏）。
 
 `{ command }` 与 `{ run }` 的处理函数接收以下参数：
-`{ args, profile, publish, request, send, open, notify, machine, exec, input, pick, workspaces, createWindow, moveWindow, toggleMain, toggleSidebar, closeWindow }`。
+`{ args, profile, publish, request, send, open, notify, machine, exec, input, pick, workspaces, tabs, createWindow, moveWindow, toggleMain, toggleSidebar, closeWindow }`。
 其中：
 
 - `args`：绑定中写的参数。
 - `profile`：主题配置。
-- `publish(event, data?)`：在当前窗口的 `window` 通道发送事件。
+- `publish(event, data?, windowId?)`：在 `window` 通道发送事件；不传 `windowId` 时发往当前窗口，给出子窗口 id 时发往对应子窗口，子窗口尚未就绪时会在就绪后送达。
 - `request(id, method, params?)`：调用插件的界面方法（插件通过 `ui.handle` 注册的方法）。
 - `send(topic, data?)`：只向当前窗口发送一条原始主题消息，供 Core 自身的窗口订阅者使用（如 `plugin-page`）。
 - `open(url)`：打开链接。
@@ -45,6 +45,7 @@
 窗口与工作区接口：
 
 - `workspaces()` 返回所有工作区插件当前提供的工作区列表。
+- `tabs()` 返回当前窗口前工作区选中的右侧栏标签页信息 `{ workspaceId?, plugin? }`，没有时省略对应字段。
 - `createWindow({ workspaceId?, title?, position? })` 创建子窗口并返回窗口 id。`position` 可以是 `left`、`right`、`fill`、`center`（居中默认大小），缺省 `center`；提供 `workspaceId` 时窗口固定显示该工作区，否则打开完整窗口。子窗口编号从 1 开始按最小空闲编号分配，关闭后释放；1–9 号窗口支持快捷键切换，10 号及以上仍保留编号但不注册快捷切换。独立工作区窗口的标题栏最前方会显示该编号，工作区信息排列在其后。
 - `moveWindow(position, { workspaceId?, windowId? })` 将子窗口移到 `left`、`right`、`fill` 或 `center`；未指定目标时，移动执行该次绑定的子窗口。
 - `toggleMain()` 和 `toggleSidebar()` 分别触发窗口右上角的主区域收起按钮与右侧边栏按钮。
