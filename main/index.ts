@@ -536,7 +536,7 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
       const window = windowScope.getStore()?.window;
       return window ? requestFrom(window, id, method, params) : request(id, method, params);
     },
-    send: (topic, data) => deliver(topic, data, windowScope.getStore()?.window), open: host.openExternal,
+    open: host.openExternal,
     machine: () => {
       const window = windowScope.getStore()?.window;
       const active = window && windowWorkspace.get(window);

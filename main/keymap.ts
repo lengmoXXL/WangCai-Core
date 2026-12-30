@@ -22,7 +22,7 @@ export interface WindowMoveOptions {
   workspaceId?: string;
 }
 
-/** What a binding's script reaches: publish, request, open, send and notify, the machine in front and the command run
+/** What a binding's script reaches: publish, request, open and notify, the machine in front and the command run
  * on it, the two asks the window draws, the profile, the binding's own args, and the child-window controls. */
 export interface KeyContext {
   args?: unknown;
@@ -30,7 +30,6 @@ export interface KeyContext {
   /** Sends a window event to the calling window, or to a child window when `windowId` is given. */
   publish(event: string, data?: unknown, windowId?: string): Promise<unknown>;
   request(id: string, method: string, params?: unknown): Promise<unknown>;
-  send(topic: string, data?: unknown): void;
   open(url: string): Promise<unknown>;
   /** The machine of the workspace in front, falling back to the machine last reported by `workspace:active`. */
   machine(): Machine | undefined;

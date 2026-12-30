@@ -23,14 +23,13 @@
 `core:focus-right`、`core:focus-sidebar`、`core:toggle-main`（收起主区域）和 `core:toggle-sidebar`（收起右侧边栏）。
 
 `{ command }` 与 `{ run }` 的处理函数接收以下参数：
-`{ args, profile, publish, request, send, open, notify, machine, exec, input, pick, workspaces, tabs, createWindow, moveWindow, toggleMain, toggleSidebar, closeWindow }`。
+`{ args, profile, publish, request, open, notify, machine, exec, input, pick, workspaces, tabs, createWindow, moveWindow, toggleMain, toggleSidebar, closeWindow }`。
 其中：
 
 - `args`：绑定中写的参数。
 - `profile`：主题配置。
 - `publish(event, data?, windowId?)`：在 `window` 通道发送事件；不传 `windowId` 时发往当前窗口，给出子窗口 id 时发往对应子窗口，子窗口尚未就绪时会在就绪后送达。
 - `request(id, method, params?)`：调用插件的界面方法（插件通过 `ui.handle` 注册的方法）。
-- `send(topic, data?)`：只向当前窗口发送一条原始主题消息，供 Core 自身的窗口订阅者使用（如 `plugin-page`）。
 - `open(url)`：打开链接。
 - `notify(message)`：向所有窗口推送一条消息；多行按原样显示，5 秒后自动消失，点击立即关闭，不抢占焦点；同一内容 5 秒内只显示一次。
 
@@ -121,7 +120,6 @@ import type { Config } from 'wangcai.api';
 export default {
   timeout: 800,           // 前缀等待下一个键的时间，毫秒
   keys: {
-    '<leader>p': { desc: '打开插件页', run: ({ send }) => send('plugin-page'), global: true },
     '<leader>log': { desc: '记一行', run: ({ publish }) => publish('my:log', Date.now()) }, // 默认 local
     '<leader>wn': { command: 'workspace.new', args: 'local', desc: '本机新开一个工作区', global: true },
     '<leader>df': { command: 'disk', desc: '查看当前机器的磁盘', global: true },
