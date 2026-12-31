@@ -20,6 +20,7 @@ exports.activate = (context) => {
     const results = {};
     try {
       const node = await context.connect({ env: { WANGCAI_PROBE: '$HOME/probe', PATH: '$HOME/.local/bin:$PATH' } });
+      results.request = await node.request('git_status', { paths: [] });
       results.home = await read(node, 'printf %s "$HOME"', { cwd: '/' });
       results.probe = await read(node, 'printf %s "$WANGCAI_PROBE"', { cwd: '/' });
       results.path = await read(node, 'printf %s "$PATH"', { cwd: '/' });
@@ -57,6 +58,7 @@ test('a machine hands its variables to each command, not to the node', { timeout
   await until(() => existsSync(file));
   const results = JSON.parse(readFileSync(file, 'utf8'));
   assert.equal(results.error, undefined);
+  assert.deepEqual(results.request, []);
   // `$HOME` in a value is the node's, which is where its commands run.
   assert.ok(results.home);
   assert.equal(results.probe, `${results.home}/probe`);

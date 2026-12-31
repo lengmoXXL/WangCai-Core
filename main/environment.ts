@@ -1,4 +1,4 @@
-import type { ExecOptions, MachineConnection, MachineState, PtyOptions, Size } from '@lengmoxxl/sdk';
+import type { ExecOptions, MachineConnection, PtyOptions, Size } from '@lengmoxxl/sdk';
 
 // A value that names a variable — `$HOME`, `${PATH}` — names one of the node's: the machine's values are the ones its
 // commands run with, and on an ssh machine those are not the ones Core was started with.
@@ -24,29 +24,30 @@ export function withEnvironment(machine: MachineConnection, configured: Record<s
     return { ...await asked, ...given };
   };
   // Plugins hold this in place of the node: the state and the streams are the node's own, and only what runs a
-  // command is read through the environment here.
-  return {
-    get state() { return machine.state; },
-    get port() { return machine.port; },
-    ready: machine.ready,
-    onState: (callback: (state: MachineState) => void) => machine.onState(callback),
-    retain: () => machine.retain(),
-    disconnect: () => machine.disconnect(),
-    fs: machine.fs,
-    pty: {
-      list: machine.pty.list,
-      cwd: machine.pty.cwd,
-      attach: machine.pty.attach,
-      close: machine.pty.close,
-      create: async (size?: Size, options: PtyOptions = {}) => machine.pty.create(size, { ...options, env: await environment(options.env) }),
+  // command is read through the environment here. The proxy keeps every other node method reachable.
+  return new Proxy(machine, {
+    get(target, property) {
+      if (property === 'pty') {
+        return {
+          list: target.pty.list,
+          cwd: target.pty.cwd,
+          attach: target.pty.attach,
+          close: target.pty.close,
+          create: async (size?: Size, options: PtyOptions = {}) => target.pty.create(size, { ...options, env: await environment(options.env) }),
+        };
+      }
+      if (property === 'subprocess') {
+        return {
+          exec: async (program: string, args: string[], options: ExecOptions) => target.subprocess.exec(program, args, { ...options, env: await environment(options.env) }),
+          spawn: async (program: string, args: string[], options: ExecOptions) => target.subprocess.spawn(program, args, { ...options, env: await environment(options.env) }),
+          attach: target.subprocess.attach,
+          close: target.subprocess.close,
+        };
+      }
+      const value = Reflect.get(target, property, target);
+      return typeof value === 'function' ? value.bind(target) : value;
     },
-    subprocess: {
-      exec: async (program: string, args: string[], options: ExecOptions) => machine.subprocess.exec(program, args, { ...options, env: await environment(options.env) }),
-      spawn: async (program: string, args: string[], options: ExecOptions) => machine.subprocess.spawn(program, args, { ...options, env: await environment(options.env) }),
-      attach: machine.subprocess.attach,
-      close: machine.subprocess.close,
-    },
-  } as unknown as MachineConnection;
+  });
 }
 
 /** The machine's values, with what each variable names replaced by what the node holds for it. */
