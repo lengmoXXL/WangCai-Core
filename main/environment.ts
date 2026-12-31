@@ -24,26 +24,32 @@ export function withEnvironment(machine: MachineConnection, configured: Record<s
     return { ...await asked, ...given };
   };
   // Plugins hold this in place of the node: the state and the streams are the node's own, and only what runs a
-  // command is read through the environment here. The proxy keeps every other node method reachable.
+  // command is read through the environment here. The proxies keep every other node method reachable.
+  const pty = new Proxy(machine.pty, {
+    get(target, property) {
+      if (property === 'create') {
+        return async (size?: Size, options: PtyOptions = {}) => target.create(size, { ...options, env: await environment(options.env) });
+      }
+      const value = Reflect.get(target, property, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  const subprocess = new Proxy(machine.subprocess, {
+    get(target, property) {
+      if (property === 'exec') {
+        return async (program: string, args: string[], options: ExecOptions) => target.exec(program, args, { ...options, env: await environment(options.env) });
+      }
+      if (property === 'spawn') {
+        return async (program: string, args: string[], options: ExecOptions) => target.spawn(program, args, { ...options, env: await environment(options.env) });
+      }
+      const value = Reflect.get(target, property, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
   return new Proxy(machine, {
     get(target, property) {
-      if (property === 'pty') {
-        return {
-          list: target.pty.list,
-          cwd: target.pty.cwd,
-          attach: target.pty.attach,
-          close: target.pty.close,
-          create: async (size?: Size, options: PtyOptions = {}) => target.pty.create(size, { ...options, env: await environment(options.env) }),
-        };
-      }
-      if (property === 'subprocess') {
-        return {
-          exec: async (program: string, args: string[], options: ExecOptions) => target.subprocess.exec(program, args, { ...options, env: await environment(options.env) }),
-          spawn: async (program: string, args: string[], options: ExecOptions) => target.subprocess.spawn(program, args, { ...options, env: await environment(options.env) }),
-          attach: target.subprocess.attach,
-          close: target.subprocess.close,
-        };
-      }
+      if (property === 'pty') return pty;
+      if (property === 'subprocess') return subprocess;
       const value = Reflect.get(target, property, target);
       return typeof value === 'function' ? value.bind(target) : value;
     },
