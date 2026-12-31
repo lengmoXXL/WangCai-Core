@@ -34,6 +34,7 @@ async function start() {
   // A window that opens already focused held focus before this listener existed.
   if (document.hasFocus()) reportFocus();
   disposers.push(trackScrollbars());
+  let titlebarElement: HTMLElement | undefined;
   let titlebarStatus: HTMLElement | undefined;
   if (pinned) {
     root.classList.add('detached-window');
@@ -54,7 +55,7 @@ async function start() {
       status.append(badge);
     }
     titlebar.append(status);
-    document.body.prepend(titlebar);
+    titlebarElement = titlebar;
     titlebarStatus = status;
   }
   // Set the window's appearance before plugins load, so the install page is styled while they are still building.
@@ -71,7 +72,9 @@ async function start() {
   applyTheme(profile.theme);
   disposers.push(window.wangcai.subscribe('theme', (theme) => applyTheme(theme as Theme)));
   const applyChrome = (fullscreen: unknown) => {
-    if (fullscreen === true) document.documentElement.style.setProperty('--wc-chrome', '0px');
+    root.classList.toggle('fullscreen', fullscreen === true);
+    // A detached window keeps its titlebar in full screen so its title stays visible.
+    if (fullscreen === true && pinned === undefined) document.documentElement.style.setProperty('--wc-chrome', '0px');
     else document.documentElement.style.removeProperty('--wc-chrome');
   };
   disposers.push(window.wangcai.subscribe(fullscreenTopic, applyChrome));
@@ -79,9 +82,10 @@ async function start() {
   root.append(installsPage(disposers));
   const main = document.createElement('main');
   main.className = 'desktop-main';
+  if (titlebarElement) main.append(titlebarElement);
   let mainCollapsed = false;
   const plugins = await call<PluginInfo[]>('plugins');
-  if (!plugins.length) main.textContent = '未安装插件';
+  if (!plugins.length) main.append('未安装插件');
   main.append(agentDownload(disposers));
   // Notifications and shortcut hints share a column so neither covers the other.
   const corner = document.createElement('div');
@@ -122,8 +126,18 @@ async function start() {
   mainToggle.textContent = '◧';
   mainToggle.setAttribute('aria-label', '切换主区域');
   mainToggle.setAttribute('aria-expanded', 'true');
+  const placeTitlebar = () => {
+    if (!titlebarElement) return;
+    if (!mainCollapsed) main.prepend(titlebarElement);
+    else if (!tabStrip.element.hidden) tabStrip.element.querySelector('.sidebar-tabs')!.prepend(titlebarElement);
+    else root.append(titlebarElement);
+  };
+  const sidebarWatch = new MutationObserver(placeTitlebar);
+  sidebarWatch.observe(tabStrip.element, { attributes: true, attributeFilter: ['hidden'] });
+  disposers.push(() => sidebarWatch.disconnect());
   const setMainCollapsed = (collapsed: boolean, focusPage = true) => {
     mainCollapsed = collapsed;
+    placeTitlebar();
     root.classList.toggle('main-collapsed', collapsed);
     main.hidden = collapsed;
     mainToggle.setAttribute('aria-expanded', String(!collapsed));

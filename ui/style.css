@@ -26,16 +26,26 @@ body { background: var(--wc-background); color: var(--wc-foreground); font-famil
   button, input { font-family: inherit; }
 }
 #root { display: flex; overflow: hidden; padding: 3px; box-sizing: border-box; --wc-pane-corner: 8px; --wc-pane-border-width: 1px; }
-#root.detached-window { padding-top: calc(3px + var(--wc-chrome)); }
-.desktop-titlebar { position: fixed; top: 0; left: 0; right: 0; height: var(--wc-chrome); overflow: hidden; background: var(--wc-background); -webkit-app-region: drag; z-index: 3; }
-.desktop-titlebar-status { display: flex; align-items: center; height: 100%; min-width: 0; padding: 0 12px 0 78px; pointer-events: none; }
+.desktop-titlebar { position: absolute; top: var(--wc-pane-border-width); left: var(--wc-pane-border-width); right: calc(var(--wc-pane-border-width) + 72px); height: var(--wc-chrome); overflow: hidden; background: var(--wc-background); -webkit-app-region: drag; z-index: 3; }
+#root > .desktop-titlebar { position: fixed; top: calc(3px + var(--wc-pane-border-width)); left: calc(3px + var(--wc-pane-border-width)); right: calc(3px + var(--wc-pane-border-width) + 72px); }
+#root.detached-window .desktop-main { padding-top: calc(var(--wc-pane-border-width) + var(--wc-chrome)); }
+#root.detached-window .sidebar-tabs:has(> .desktop-titlebar) { --wc-tab-gap: 78px; }
+#root.detached-window.fullscreen .sidebar-tabs:has(> .desktop-titlebar) { --wc-tab-gap: 12px; }
+.sidebar-tabs > .desktop-titlebar { position: static; flex: 0 0 auto; min-width: 0; max-width: calc(38.2vw - var(--wc-tab-gap)); height: var(--wc-chrome); align-self: flex-start; margin-right: 12px; background: transparent; order: 0; }
+.sidebar-tabs > .desktop-titlebar .desktop-titlebar-status { padding-left: 0; }
+/* The title block, window controls gap and badge included, takes 1 - 0.618 of the window at most. */
+.desktop-titlebar-status { display: flex; align-items: center; box-sizing: border-box; height: 100%; min-width: 0; max-width: 38.2vw; padding: 0 12px 0 78px; pointer-events: none; }
+#root.detached-window.fullscreen .desktop-main .desktop-titlebar-status,
+#root.detached-window.fullscreen > .desktop-titlebar .desktop-titlebar-status { padding-left: 12px; }
+#root.detached-window .desktop-main > .desktop-titlebar { right: calc(var(--wc-pane-border-width) + 72px); }
+#root.detached-window:has(.sidebar-right:not([hidden])) .desktop-main > .desktop-titlebar { right: var(--wc-pane-border-width); }
 .desktop-titlebar .titlebar-window-number { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; margin-right: 6px; padding: 0 4px; box-sizing: border-box; border-radius: 4px; background: var(--wc-surface); color: var(--wc-muted); font-size: 10px; font-variant-numeric: tabular-nums; line-height: 1; }
 .desktop-titlebar .titlebar-workspace { flex: 0 1 auto; min-width: 0; height: 22px; margin: 0; padding: 0; cursor: default; background: transparent; }
 .desktop-titlebar .titlebar-workspace[hidden] { display: none; }
 /* The row sizes to its content, so the machine name never gets squeezed by the workspace name's budget. */
 .desktop-titlebar .titlebar-workspace .meta { max-width: none; }
-/* Room for the window buttons above the shell's first row; a full screen says 0px, since CSS cannot see the
-   chrome macOS draws. The workspace metrics live here so the detached window's titlebar row shares them. */
+/* Room for the window buttons above the shell's first row; the main window says 0px in full screen, while a
+   detached window keeps its titlebar. The workspace metrics live here so that titlebar shares them. */
 :root {
   --wc-chrome: 36px;
   --wc-workspace-inset: 5px;
@@ -65,6 +75,7 @@ body { background: var(--wc-background); color: var(--wc-foreground); font-famil
 /* The report covers the corner of the page rather than taking a row above it: the page is the plugin's, and a
    download should not change the height it was drawn at. */
 .agent-download { position: absolute; top: calc(8px + var(--wc-pane-border-width)); right: calc(12px + var(--wc-main-end-width)); z-index: 2; display: flex; align-items: center; gap: 8px; max-width: 70%; padding: 3px 8px; border: 1px solid var(--wc-border); border-radius: 6px; background: var(--wc-overlay); color: var(--wc-muted); font-size: 11px; white-space: nowrap; }
+#root.detached-window .desktop-main .agent-download { top: calc(8px + var(--wc-pane-border-width) + var(--wc-chrome)); }
 .agent-download[hidden] { display: none; }
 .agent-download[data-stage=failed] { color: var(--wc-red); }
 .agent-download .reason { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--wc-muted); }
@@ -142,7 +153,13 @@ body { background: var(--wc-background); color: var(--wc-foreground); font-famil
 /* The tab bar keeps a hairline under every tab, so the active tab's hairline reads as one divider; it scrolls with no
    bar of its own, which would take its height out of the tabs. */
 .sidebar-tabs { display: flex; flex-shrink: 0; min-height: 32px; padding-right: 72px; overflow-x: auto; background: var(--wc-background); font-size: 12px; box-shadow: inset 0 -1px 0 var(--wc-border); }
-.sidebar-tab { position: relative; display: flex; align-items: center; flex-shrink: 0; max-width: 220px; }
+#root.detached-window .sidebar-tabs { min-height: var(--wc-chrome); }
+.sidebar-tabs-gap { display: none; }
+#root.detached-window .sidebar-tabs:has(> .desktop-titlebar) > .sidebar-tabs-gap { display: block; flex: 0 0 var(--wc-tab-gap); order: -1; -webkit-app-region: drag; }
+.sidebar-tabs-list { display: flex; flex: 0 1 auto; min-width: 0; overflow-x: auto; order: 1; }
+.sidebar-tabs-drag { flex: 1 1 0; min-width: 0; order: 2; }
+#root.detached-window .sidebar-tabs-drag { -webkit-app-region: drag; }
+.sidebar-tab { position: relative; display: flex; align-items: center; flex-shrink: 0; max-width: 220px; -webkit-app-region: no-drag; }
 .sidebar-tab:has([aria-selected=true]) { background: var(--wc-background); border-radius: 8px 8px 0 0; }
 .sidebar-tab:has([aria-selected=true])::after { content: ''; position: absolute; inset: 0; border: 1px solid var(--wc-border); border-radius: inherit; pointer-events: none; }
 .sidebar-tab button { border: 0; background: transparent; color: oklch(from color-mix(in srgb, var(--wc-muted) 60%, var(--wc-background)) l calc(c * 0.32) h); cursor: pointer; }

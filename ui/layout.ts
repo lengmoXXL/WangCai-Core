@@ -34,9 +34,12 @@ export function sidebarDividers(root: HTMLElement, left: HTMLElement, right: HTM
         divider.hidden = true;
         return pane.getBoundingClientRect().width;
       }
+      const mainMinimum = root.classList.contains('detached-window')
+        ? Math.max(MAIN_MIN_WIDTH, Math.ceil(root.clientWidth * 0.382) + 8)
+        : MAIN_MIN_WIDTH;
       const reserved = side === 'left' && mainCollapsed
         ? padding + (opposite.hidden ? 0 : RIGHT_MIN_WIDTH)
-        : (opposite.hidden ? 0 : opposite.getBoundingClientRect().width) + MAIN_MIN_WIDTH;
+        : (opposite.hidden ? 0 : opposite.getBoundingClientRect().width) + mainMinimum;
       const maximum = Math.max(minimum, root.clientWidth - reserved);
       painted = Math.round(Math.max(minimum, Math.min(maximum, requested)));
       pane.style.width = `${painted}px`;

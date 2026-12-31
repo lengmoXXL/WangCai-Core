@@ -38,8 +38,16 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
   const header = document.createElement('header');
   header.className = 'sidebar-tabs';
   header.setAttribute('data-wc-scrollbar-hidden', '');
-  header.setAttribute('role', 'tablist');
-  header.setAttribute('aria-label', '侧栏标签页');
+  const gap = document.createElement('div');
+  gap.className = 'sidebar-tabs-gap';
+  const tabsList = document.createElement('div');
+  tabsList.className = 'sidebar-tabs-list';
+  tabsList.setAttribute('data-wc-scrollbar-hidden', '');
+  tabsList.setAttribute('role', 'tablist');
+  tabsList.setAttribute('aria-label', '侧栏标签页');
+  const dragArea = document.createElement('div');
+  dragArea.className = 'sidebar-tabs-drag';
+  header.append(gap, tabsList, dragArea);
   const content = document.createElement('div');
   content.className = 'sidebar-content';
   right.append(header, content);
@@ -100,8 +108,9 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
   };
   const syncOrder = () => {
     const sorted = [...tabs.values()].sort((a, b) => rankOf(a.plugin) - rankOf(b.plugin));
-    if (sorted.some((tab, index) => header.children[index] !== tab.element) || header.children.length !== sorted.length) {
-      header.append(...sorted.map((tab) => tab.element));
+    const drawn = [...tabsList.children];
+    if (sorted.some((tab, index) => drawn[index] !== tab.element) || drawn.length !== sorted.length) {
+      tabsList.append(...sorted.map((tab) => tab.element));
     }
   };
   const variantOf = (plugin: string, workspaceId: string) => tabs.get(plugin)?.variants.get(workspaceId);
@@ -296,7 +305,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
       dragSource(element, () => {
         dragging = plugin;
         select(plugin);
-      }, () => { dragging = undefined; }, header);
+      }, () => { dragging = undefined; }, tabsList);
       element.ondragover = (event) => {
         if (dragging === undefined || dragging === plugin) return;
         event.preventDefault();
