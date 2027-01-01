@@ -183,6 +183,15 @@ async function start() {
     if (!open) continue;
     tabStrip.register(plugin.id, view.title, open);
   }
+  // A content link to the web opens in the system browser; every other scheme belongs to the plugins that listen.
+  disposers.push(window.wangcai.subscribe(windowTopic('onclick'), (value) => {
+    const click = value as { type?: unknown; uri?: unknown } | undefined;
+    if ((click?.type !== 'http' && click?.type !== 'https') || typeof click.uri !== 'string') return;
+    let protocol: string;
+    try { protocol = new URL(click.uri).protocol; } catch { return; }
+    if (protocol !== `${click.type}:`) return;
+    void call('open', click.uri).catch(console.error);
+  }));
   disposers.push(window.wangcai.subscribe(windowTopic('core:show-view'), (value) => {
     const plugin = (value as { plugin?: unknown } | undefined)?.plugin;
     if (typeof plugin !== 'string') return;
