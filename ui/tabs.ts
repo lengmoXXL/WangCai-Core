@@ -72,6 +72,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
   const tabs = new Map<string, Tab>();
   const plugins = new Map<string, TabPlugin>();
   // In-flight and declined default opens carry a token so an old attempt can never clear a newer one.
+  const deferred: Array<{ plugin: string; options: TabOptions }> = [];
   const attempted = new Map<string, symbol>();
   const opening = new Map<string, symbol>();
   // A default open requested while the last one was running is replayed once when it settles.
@@ -128,17 +129,17 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
   toggle.setAttribute('aria-label', '切换右侧栏');
   toggle.setAttribute('aria-expanded', 'false');
   root.append(toggle);
-  const setSidebarHidden = (hidden = collapsed || active === undefined || !tabs.size) => {
+  const setSidebarHidden = (hidden = collapsed || active === undefined || displayedOf(active) === '') => {
     right.hidden = hidden;
     toggle.setAttribute('aria-expanded', String(!hidden));
   };
 
   const drawTabs = () => {
-    const shown = active !== undefined;
     const current = displayedOf(active);
+    const shown = current !== '';
     for (const tab of tabs.values()) {
       const isCurrent = tab.plugin === current;
-      tab.element.hidden = !shown;
+      tab.element.hidden = !shown || active === undefined || !tab.variants.has(active);
       tab.button.setAttribute('aria-selected', String(isCurrent));
       for (const [workspaceId, variant] of tab.variants) {
         variant.panel.hidden = !shown || !isCurrent || workspaceId !== active;
@@ -155,6 +156,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
       if (showing) mounted.onSelect?.();
       return mounted;
     } catch (error) {
+      console.error(`Mount ${variant.panel.dataset.plugin}:`, error);
       const message = document.createElement('div');
       message.className = 'plugin-error';
       message.textContent = `${variant.panel.dataset.plugin}: ${error instanceof Error ? error.message : String(error)}`;
@@ -208,10 +210,10 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
   const toggleSidebar = () => {
     const hadKeys = right.contains(document.activeElement);
     collapsed = !right.hidden;
+    const displayed = displayedOf(active);
     setSidebarHidden(collapsed);
     // Showing a hidden sidebar mounts the displayed tab and hands it the keys without selecting it, which would overwrite
     // a saved choice whose plugin is still unavailable.
-    const displayed = displayedOf(active);
     if (!right.hidden && displayed) showTab(displayed);
     else {
       takeKeys();
@@ -255,7 +257,8 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
     const token = placement?.token;
     const workspaceId = automatic ? placement.workspaceId : options.workspaceId ?? active;
     if (workspaceId === undefined) {
-      discard(options);
+      if (!automatic) deferred.push({ plugin, options });
+      else discard(options);
       return;
     }
     if (hasWorkspaceList && !servedIds.has(workspaceId)) {
@@ -462,6 +465,9 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
       fallbackTimers.clear();
     }
     collapsed = false;
+    if (id !== undefined) {
+      for (const pending of deferred.splice(0)) add(pending.plugin, pending.options);
+    }
     showSelected();
     if (same && active !== undefined && confirmed === active) scheduleEnsure(active);
   };
@@ -545,6 +551,7 @@ export async function sidebarTabs(root: HTMLElement, mainPage: () => HTMLElement
           if (content) void disposeSafely(() => content.dispose());
         }
       }
+      for (const pending of deferred.splice(0)) discard(pending.options);
       tabs.clear();
       plugins.clear();
       selectedByWorkspace.clear();

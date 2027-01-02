@@ -137,7 +137,10 @@ export const createWindowManager = ({ host, background, dispatch, closed, before
         try {
           const address = new URL(url);
           return address.protocol === 'http:' && /^[^.]+\.localhost$/.test(address.hostname) ? address.origin : undefined;
-        } catch { return undefined; }
+        } catch {
+          // A malformed URL is not a loopback gateway origin.
+          return undefined;
+        }
       };
       const frameUrl = event.frame?.url ?? '';
       const frameLoopback = loopbackOrigin(frameUrl);

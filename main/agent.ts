@@ -80,10 +80,10 @@ export function agentInstaller(storage: string, network: Network, download: (sta
       });
       const [platform, current] = (probe?.stdout ?? '').split('\n').map((line) => line.trim());
       if (!platform) return;
+      if (current === `wangcai ${VERSION}`) return;
       const [os, arch] = platform.split(' ');
       const target = arch ? targetFor(os, arch) : undefined;
       if (!target) throw new Error(`${platform} 上暂不支持自动安装 agent`);
-      if (current === `wangcai ${VERSION}`) return;
       const binary = await fetchRelease(target, network, signal);
       await new Promise<void>((resolve, reject) => {
         const command = 'mkdir -p ~/.local/bin && cat > ~/.local/bin/.wangcai.tmp && chmod 755 ~/.local/bin/.wangcai.tmp && mv ~/.local/bin/.wangcai.tmp ~/.local/bin/wangcai';

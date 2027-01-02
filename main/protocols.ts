@@ -37,6 +37,7 @@ const previewDocument = ({ family = uiFont, size = 13, lineHeight = 1.6 }: FontC
       const href = attr.trim();
       if (href.startsWith('#')) return;
       if (node.hasAttribute && node.hasAttribute('download')) return;
+      // Patching event hooks is best-effort; frozen events and nodes keep their normal behavior.
       const originalPrevent = event.preventDefault.bind(event);
       let pagePrevented = false;
       let guardPrevented = false;
@@ -60,6 +61,7 @@ const previewDocument = ({ family = uiFont, size = 13, lineHeight = 1.6 }: FontC
           try {
             address = new URL(href, document.baseURI);
           } catch {
+            // Malformed link text cannot become a URL; leave navigation untouched.
             return;
           }
           if (address.protocol === 'http:' || address.protocol === 'https:') {
@@ -188,6 +190,7 @@ export const externalTarget = (requestUrl: string) => {
   try {
     return new URL(`${url.host}:${url.pathname}${url.search}${url.hash}`);
   } catch {
+    // A malformed wrapped address is not an external target.
     return undefined;
   }
 };

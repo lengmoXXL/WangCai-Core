@@ -206,6 +206,7 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
           const front = providerFronts.get(source);
           providerFronts.delete(source);
           if (front === undefined) return true;
+          activeByWorkspace.delete(front);
           for (const window of ['main', ...childWindows]) {
             if (windowWorkspace.get(window) !== front) continue;
             const owner = windowProvider.get(window) ?? providerOfWorkspace(front);
@@ -215,6 +216,7 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
           return true;
         }
         let delivered = false;
+        if (providerFront !== undefined) activeByWorkspace.delete(providerFront);
         for (const window of ['main', ...childWindows]) {
           if (windowWorkspace.get(window) !== providerFront) continue;
           deliverActive(window, null);

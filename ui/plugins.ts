@@ -103,6 +103,10 @@ export async function mountPlugin(main: HTMLElement, plugin: PluginInfo, profile
     const module: PluginModule = await import(/* @vite-ignore */ ui!);
     const openView = module.open?.bind(module);
     if (openView) page.hidden = true;
+    if (plugin.workspaces && !openView) {
+      page.dataset.workspacePage = '';
+      page.hidden = true;
+    }
     unmount = await module.mount(page, context);
     // A failed open leaves the plugin mounted. Its other tabs still need their styles and subscriptions.
     const open: OpenView | undefined = openView && (async (register) => {

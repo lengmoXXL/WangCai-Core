@@ -66,8 +66,7 @@ export function workspaceOrder(rowsByProvider: ReadonlyMap<string, WorkspaceRow[
       if (entry.kind === 'group') updated.set(entry.group, { ...entry.group, after });
       else if (entry.row.id !== id) after += 1;
     }
-    const undisplayed = groups.filter((group) => !updated.has(group));
-    return { groups: [...updated.values(), ...undisplayed], move: { id, before } };
+    return { groups: [...updated.values()], move: { id, before } };
   }
 
   // Dragover needs only a valid target. Rebuild the group order when the user drops.

@@ -90,7 +90,8 @@ export async function loadPlugins(options: {
 
   async function publish(event: string, data: unknown, source?: string, channel: PublishChannel = 'global') {
     const accepted = broadcast(event, data, source, channel);
-    if (accepted && channel === 'global' && event === 'workspace:active') selectWorkspace(data as WorkspaceActive | null, source);
+    if (!accepted) return;
+    if (channel === 'global' && event === 'workspace:active') selectWorkspace(data as WorkspaceActive | null, source);
     await Promise.all([...channels.values()].flatMap((state) => [...(channel === 'window' ? state.windowSubscriptions : state.subscriptions).get(event) ?? []].map(async (callback) => {
       try { await callback(data); } catch (error) { console.error(`Plugin event ${event}:`, error); }
     })));

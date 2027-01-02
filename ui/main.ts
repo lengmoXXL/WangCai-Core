@@ -183,6 +183,7 @@ async function start() {
     if (!open) continue;
     tabStrip.register(plugin.id, view.title, open);
   }
+  workspaceColumn.syncPages();
   // A content link to the web opens in the system browser; every other scheme belongs to the plugins that listen.
   disposers.push(window.wangcai.subscribe(windowTopic('onclick'), (value) => {
     const click = value as { type?: unknown; uri?: unknown } | undefined;

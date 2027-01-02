@@ -5,9 +5,6 @@ import { call } from './bridge';
 import { clampMenu, clearDrop, dragSource, onDragLeave } from './layout';
 import { workspaceOrder, type WorkspaceTarget, type WorkspaceGroupEntry } from './workspace-order';
 
-/** A workspace's agent state, including a blocked run waiting for the user and a failed run. */
-type AgentStatus = WorkspaceStatus | 'blocked' | 'error';
-
 // A div with a role is not a button, so it answers a click and the keys a button would.
 const onActivate = (element: HTMLElement, action: () => void) => {
   element.onclick = action;
@@ -278,12 +275,18 @@ export async function workspaceSidebar(options: {
 
   /** A plugin whose views are sidebar tabs has no page in the main pane: Core keeps it hidden. */
   const pageOf = (provider: string) => document.querySelector<HTMLElement>(`.desktop-main:not([hidden]) [data-plugin="${CSS.escape(provider)}"]:not([hidden])`) ?? undefined;
+  const showWorkspacePage = (provider: string | undefined) => {
+    for (const page of document.querySelectorAll<HTMLElement>('.desktop-main [data-workspace-page]')) {
+      page.hidden = page.dataset.plugin !== provider;
+    }
+  };
 
   // Selecting a workspace hands focus to its page. Redrawing the same list must leave focus alone.
   const bringForward = ({ provider, row }: { provider: string; row: WorkspaceRow }, pendingSelect = false) => {
     active = row.id;
     // Looking at a workspace is what clears the completion it reported, and only that one.
     if (row.status === 'finished') acknowledged.add(row.id);
+    showWorkspacePage(provider);
     showRows();
     tabs.settle(row.id);
     tabs.takeKeys(pageOf(provider));
@@ -315,8 +318,12 @@ export async function workspaceSidebar(options: {
 
   let refreshRevision = 0;
   const refreshWaiters: { resolve(): void; reject(error: unknown): void }[] = [];
+  // Status events can arrive while a provider list request is in flight; the newer event must win over a stale reply.
+  const statusUpdates = new Map<string, { status: WorkspaceStatus; revision: number }>();
+  let statusRevision = 0;
   const pullRows = async (revision: number) => {
-    const previous = new Map(servedRows().map((row) => [row.id, row.status ?? 'idle']));
+    const previous = new Map(servedRows().map((row) => [row.id, row]));
+    const statusAtStart = statusRevision;
     const replies = new Map<string, WorkspaceRow[]>();
     for (const provider of providers) {
       try {
@@ -327,12 +334,19 @@ export async function workspaceSidebar(options: {
       }
       if (revision !== refreshRevision || closing()) return;
     }
-    for (const [provider, rows] of replies) rowsByProvider.set(provider, rows);
+    for (const [provider, rows] of replies) {
+      for (const row of rows) {
+        const live = statusUpdates.get(row.id);
+        if (live && live.revision > statusAtStart) row.status = live.status;
+      }
+      rowsByProvider.set(provider, rows);
+    }
     const rows = servedRows();
     const ids = rows.map((row) => row.id);
     const presentIds = new Set(ids);
     for (const id of previous.keys()) if (!presentIds.has(id)) closedWorkspaces.add(id);
     for (const id of presentIds) closedWorkspaces.delete(id);
+    for (const id of statusUpdates.keys()) if (!presentIds.has(id)) statusUpdates.delete(id);
     if (reported !== undefined && closedWorkspaces.has(reported)) reported = undefined;
     const contentIds = rows.filter(selectable).map((row) => row.id);
     tabs.closeGone(contentIds, ids);
@@ -355,6 +369,7 @@ export async function workspaceSidebar(options: {
       }
       const hadActive = active !== undefined;
       active = undefined;
+      showWorkspacePage(undefined);
       if (hadActive) {
         tabs.settle(undefined);
         showRows(rows, shapeOf(rows));
@@ -368,7 +383,7 @@ export async function workspaceSidebar(options: {
     // Nothing but a reported status moved: its row is patched in place.
     const shape = shapeOf(rows);
     if (shape === drawnShape) {
-      for (const row of rows) if ((row.status ?? 'idle') !== previous.get(row.id)) patchState(row);
+      for (const row of rows) if ((row.status ?? 'idle') !== (previous.get(row.id)?.status ?? 'idle')) patchState(row);
       markReady();
       return;
     }
@@ -435,14 +450,14 @@ export async function workspaceSidebar(options: {
 
   const gitStates = new Map<string, WorkspaceGit | null>();
   const acknowledged = new Set<string>();
-  const agentStateLabels: Record<AgentStatus, string> = { idle: '空闲', working: '工作中', blocked: '等待确认', error: '出错', finished: '已完成' };
+  const agentStateLabels: Record<WorkspaceStatus, string> = { idle: '空闲', working: '工作中', blocked: '等待确认', error: '出错', finished: '已完成' };
 
   // The circle a working workspace turns.
   const FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
   let frame = 0;
   let timer = 0;
   const spinning = () => !closing() && workspaceList.querySelector('.workspace[data-state="working"]') !== null;
-  const markOf = (state: AgentStatus) =>
+  const markOf = (state: WorkspaceStatus) =>
     state === 'working' ? FRAMES[frame] : state === 'finished' ? '✓' : state === 'blocked' ? '!' : state === 'error' ? '✗' : '';
   const turn = () => {
     frame = (frame + 1) % FRAMES.length;
@@ -454,10 +469,10 @@ export async function workspaceSidebar(options: {
   disposers.push(() => clearTimeout(timer));
 
   const paint = (element: HTMLElement, row: WorkspaceRow) => {
-    const status = (row.status ?? 'idle') as AgentStatus;
+    const status = row.status ?? 'idle';
     // A remembered finish would hide the next one, so any other state drops it.
     if (status !== 'finished') acknowledged.delete(row.id);
-    const drawn: AgentStatus = acknowledged.has(row.id) ? 'idle' : status;
+    const drawn: WorkspaceStatus = acknowledged.has(row.id) ? 'idle' : status;
     element.dataset.state = drawn;
     element.setAttribute('aria-label', `${row.label} · ${row.machine} · ${agentStateLabels[drawn]}`);
     element.querySelector<HTMLElement>('.state')!.textContent = markOf(drawn);
@@ -574,6 +589,7 @@ export async function workspaceSidebar(options: {
   };
   // A g waits for the press after it: a second g is gg, anything else cancels it.
   let afterG = false;
+  const clearAfterG = () => { afterG = false; };
   const onListKeys = (event: KeyboardEvent) => {
     const second = afterG;
     afterG = false;
@@ -595,7 +611,13 @@ export async function workspaceSidebar(options: {
   // Focusable without a tab stop, so a list with no row to stand on still takes the keys.
   workspaceList.tabIndex = -1;
   workspaceList.addEventListener('keydown', onListKeys);
-  disposers.push(() => workspaceList.removeEventListener('keydown', onListKeys));
+  workspaceList.addEventListener('pointerdown', clearAfterG);
+  workspaceList.addEventListener('focusout', clearAfterG);
+  disposers.push(() => {
+    workspaceList.removeEventListener('keydown', onListKeys);
+    workspaceList.removeEventListener('pointerdown', clearAfterG);
+    workspaceList.removeEventListener('focusout', clearAfterG);
+  });
 
   const dragEntry = (element: HTMLElement, source: WorkspaceTarget) => {
     if (pinned !== undefined) return;
@@ -753,10 +775,12 @@ export async function workspaceSidebar(options: {
     if (workspace && selectable(workspace.row)) bringForward(workspace);
   }));
   disposers.push(window.wangcai.subscribe('workspace-status', (value) => {
-    const { id, status } = value as { id: string; status: AgentStatus };
+    const { id, status } = value as { id: string; status: WorkspaceStatus };
     const row = workspaceOf(id)?.row;
-    if (!row || (row.status ?? 'idle') === status) return;
-    row.status = status as WorkspaceStatus;
+    if (!row) return;
+    statusUpdates.set(id, { status, revision: ++statusRevision });
+    if ((row.status ?? 'idle') === status) return;
+    row.status = status;
     patchState(row);
   }));
   disposers.push(window.wangcai.subscribe('workspace-git', (value) => {
@@ -792,6 +816,7 @@ export async function workspaceSidebar(options: {
     const row = rows.find((element) => element.dataset.workspace === active) ?? rows[0];
     (row ?? workspaceList).focus();
   };
+  const syncPages = () => showWorkspacePage(workspaceOf(active)?.provider);
 
-  return { element, reveal, pageInFront, takeKeys, ready };
+  return { element, reveal, pageInFront, takeKeys, ready, syncPages };
 }
