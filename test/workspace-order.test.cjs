@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { withHome, withWindow } = require('@lengmoxxl/wangcai-testkit');
+const { withHome, withWindow } = require('./shared-app.cjs');
 const { drawnOrder, firstInsideLine, groupNames, lineAt, lineBeside, lineBeforeGroup, makeGroup, mockWorkspace, mockWorkspaceRow, onLine, rowId, rowIds, storedGroupNames, untilReading, watch, withGroupRecords, workspaceLists, workspaces } = require('./core-ui.cjs');
 
 test('a group is made, renamed, folded, moved and remembered', { timeout: 180000 }, () => withHome('wangcai-groups', workspaceLists(), async ({ home, open }) => {

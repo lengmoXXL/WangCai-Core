@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { until, withWindow } = require('@lengmoxxl/wangcai-testkit');
+const { until } = require('@lengmoxxl/wangcai-testkit');
+const { withWindow } = require('./shared-app.cjs');
 const { fieldPanel, inFront, keysIn, makeGroup, mockWorkspace, mockWorkspaceRow, openView, press, rowIds, untilReading, viewPlugin, workspacePage } = require('./core-ui.cjs');
 
 // Waits until the keys are somewhere in the workspace list.

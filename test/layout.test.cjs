@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { withWindow } = require('@lengmoxxl/wangcai-testkit');
+const { withWindow } = require('./shared-app.cjs');
 
 test('the main pane toggle collapses the main pane and hands its width to the sidebar', { timeout: 180000 }, () => withWindow('wangcai-main-collapse', {}, async ({ page }) => {
   const mainToggle = page.getByRole('button', { name: '切换主区域' });

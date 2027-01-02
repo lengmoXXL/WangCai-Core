@@ -33,6 +33,7 @@ export function logsOf(storage: string, send: (topic: string, data: unknown) => 
     write,
     log: (id: string): Log => ({ ...logger(id), file: (name) => logger(id, name) }),
     notify,
+    resetNotifications: () => last.clear(),
     notifyFor: (id: string): Notify => ({
       info: (message) => notify(id, 'info', message),
       warn: (message) => notify(id, 'warn', message),

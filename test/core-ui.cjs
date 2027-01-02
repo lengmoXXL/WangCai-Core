@@ -1,7 +1,8 @@
 const assert = require('node:assert/strict');
 const { mkdirSync, readFileSync, writeFileSync } = require('node:fs');
 const { dirname, join } = require('node:path');
-const { until, withHome } = require('@lengmoxxl/wangcai-testkit');
+const { until } = require('@lengmoxxl/wangcai-testkit');
+const { withHome } = require('./shared-app.cjs');
 const { plugin } = require('./plugin.cjs');
 
 // What a case does to the window's own chrome.

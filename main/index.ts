@@ -585,6 +585,8 @@ export async function activate(host: Omit<CoreHost, 'plugins'> & { config: CoreC
       flushWindowReady(window);
     },
     'window-number': (window) => windowNumberById.get(window) ?? (window === 'main' ? 0 : undefined),
+    // Shared test sessions reload the window between cases and clear duplicate-notification tracking.
+    ...(process.env.NODE_TEST_CONTEXT ? { 'notify-reset': () => logs.resetNotifications() } : {}),
     'prompt-answer': (_window, id: number, value: unknown) => {
       const pending = asking.get(id);
       if (!pending) return;
