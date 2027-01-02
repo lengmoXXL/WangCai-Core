@@ -277,7 +277,8 @@ export async function workspaceSidebar(options: {
   const pageOf = (provider: string) => document.querySelector<HTMLElement>(`.desktop-main:not([hidden]) [data-plugin="${CSS.escape(provider)}"]:not([hidden])`) ?? undefined;
   const showWorkspacePage = (provider: string | undefined) => {
     for (const page of document.querySelectorAll<HTMLElement>('.desktop-main [data-workspace-page]')) {
-      page.hidden = page.dataset.plugin !== provider;
+      // With no active workspace each provider still draws its own empty state.
+      page.hidden = provider !== undefined && page.dataset.plugin !== provider;
     }
   };
 

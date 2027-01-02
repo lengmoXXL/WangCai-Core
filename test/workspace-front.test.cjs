@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { until, withWindow } = require('@lengmoxxl/wangcai-testkit');
-const { inFront, makeGroup, mockWorkspace, mockWorkspaceRow, openView, plugin, viewPlugin, viewTabs, workspaces } = require('./core-ui.cjs');
+const { inFront, makeGroup, mockWorkspace, mockWorkspaceRow, openView, plugin, viewPlugin, viewTabs, workspacePage, workspaces } = require('./core-ui.cjs');
 
 // What a provider reports when a workspace comes to the front: a command opens one, or a plugin switches, without the
 // list being clicked at all.
@@ -21,6 +21,15 @@ test('the row in front is the one the provider reports, not the one last clicked
   await inFront(page, 'w1');
   await report(page, 'w1');
   await inFront(page, 'w1');
+  assert.deepEqual(errors, []);
+}));
+
+test('a workspace provider with no workspaces draws its page', { timeout: 180000 }, () => withWindow('wangcai-front-empty', {
+  workspaces: [mockWorkspace({ id: 'empty', rows: [], ui: workspacePage })],
+  tabs: [],
+}, async ({ page, errors }) => {
+  await page.locator('[data-plugin="empty"]').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('[data-plugin="empty"]').isVisible(), true);
   assert.deepEqual(errors, []);
 }));
 
