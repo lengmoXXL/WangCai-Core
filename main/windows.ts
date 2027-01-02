@@ -81,7 +81,8 @@ export const createWindowManager = ({ host, background, dispatch, closed, before
 
   const windowOptions = () => ({
     backgroundColor: background, titleBarStyle: 'hiddenInset',
-    show: !browser.unfocused, focusable: !browser.unfocused,
+    // On macOS an unfocusable window cannot enter native fullscreen; showInactive already keeps test windows in the background.
+    show: !browser.unfocused, focusable: !browser.unfocused || process.platform === 'darwin',
     webPreferences: { preload: browser.preload },
   });
 

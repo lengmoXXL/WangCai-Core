@@ -96,6 +96,11 @@ const setup = async (workArea = { x: 100, y: 50, width: 1600, height: 900 }) => 
   return { created, createdWindows, manager, workArea, opened, menu, ipcHandlers, navigate };
 };
 
+test('an unfocused run keeps windows fullscreenable on macOS', async () => {
+  const { created } = await setup();
+  assert.equal(created.options.focusable, process.platform === 'darwin');
+});
+
 test('preview frame navigation opens http links externally and blocks every other navigation', async () => {
   const { created, opened, menu, ipcHandlers, navigate } = await setup();
   assert.equal(created.loaded, 'wangcai-core://core/index.html');
