@@ -25,22 +25,114 @@ const previewDocument = ({ family = uiFont, size = 13, lineHeight = 1.6 }: FontC
   const fontStyle = JSON.stringify({ fontFamily: family, fontSize: `${size}px`, lineHeight: String(lineHeight) }).replaceAll('<', '\\u003c');
   const scrollbarStyle = JSON.stringify(previewScrollbar(foreground)).replaceAll('<', '\\u003c');
   return `<!doctype html><meta charset="utf-8"><script>(() => {
-    const follow = (click) => {
-      const node = click.composedPath().find((item) => item && /^(a|area)$/i.test(item.tagName ?? ''));
+    const follow = (event) => {
+      if (globalThis.__wangcaiLinkTracker) return;
+      if (!event.isTrusted || event.defaultPrevented || event.button !== 0) return;
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const pathNodes = typeof event.composedPath === 'function' ? event.composedPath() : [event.target, document, window];
+      const node = pathNodes.find((item) => item && /^(a|area)$/i.test(item.tagName ?? ''));
       if (!node) return;
-      const attr = node.getAttribute('href') ?? node.getAttributeNS('http://www.w3.org/1999/xlink', 'href') ?? '';
+      const attr = node.getAttribute('href') ?? node.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
+      if (attr === null) return;
       const href = attr.trim();
       if (href.startsWith('#')) return;
-      click.preventDefault();
-      let address;
+      if (node.hasAttribute && node.hasAttribute('download')) return;
+      const originalPrevent = event.preventDefault.bind(event);
+      let pagePrevented = false;
+      let guardPrevented = false;
+      let finished = false;
+      let stopped = false;
+      const restore = [];
+      const finish = (afterStop) => {
+        if (finished) return;
+        finished = true;
+        removeEventListener('click', onBubble, false);
+        for (const undo of restore) undo();
+        if (pagePrevented) return;
+        if (!afterStop && event.defaultPrevented && !guardPrevented) return;
+        if (!guardPrevented) {
+          guardPrevented = true;
+          originalPrevent();
+        }
+        queueMicrotask(() => {
+          if (pagePrevented) return;
+          let address;
+          try {
+            address = new URL(href, document.baseURI);
+          } catch {
+            return;
+          }
+          if (address.protocol === 'http:' || address.protocol === 'https:') {
+            location.href = '${previewScheme}://' + address.href;
+          }
+        });
+      };
+      const stop = () => {
+        if (stopped || finished) return;
+        stopped = true;
+        if (!event.defaultPrevented) {
+          guardPrevented = true;
+          originalPrevent();
+        } else pagePrevented = true;
+        queueMicrotask(() => finish(true));
+      };
+      const onBubble = (currentEvent) => {
+        if (currentEvent === event) finish(false);
+      };
+      addEventListener('click', onBubble, false);
       try {
-        address = new URL(href, document.baseURI);
-      } catch {
-        return;
+        event.preventDefault = function () {
+          pagePrevented = true;
+          return originalPrevent();
+        };
+      } catch {}
+      try {
+        const descriptor = Object.getOwnPropertyDescriptor(Event.prototype, 'returnValue');
+        if (event instanceof Event && descriptor && descriptor.get && descriptor.set) {
+          Object.defineProperty(event, 'returnValue', {
+            configurable: true,
+            get() { return descriptor.get.call(this); },
+            set(value) { if (!value) pagePrevented = true; descriptor.set.call(this, value); },
+          });
+        }
+      } catch {}
+      const originalStop = event.stopPropagation.bind(event);
+      const originalStopImmediate = event.stopImmediatePropagation.bind(event);
+      try {
+        event.stopPropagation = function () { originalStop(); stop(); };
+      } catch {}
+      try {
+        event.stopImmediatePropagation = function () { originalStopImmediate(); stop(); };
+      } catch {}
+      try {
+        const descriptor = Object.getOwnPropertyDescriptor(Event.prototype, 'cancelBubble');
+        if (event instanceof Event && descriptor && descriptor.get && descriptor.set) {
+          Object.defineProperty(event, 'cancelBubble', {
+            configurable: true,
+            get() { return descriptor.get.call(this); },
+            set(value) { if (value) { event.stopPropagation(); return; } descriptor.set.call(this, value); },
+          });
+        }
+      } catch {}
+      for (const pathNode of pathNodes) {
+        if (!pathNode) continue;
+        let handler;
+        try { handler = pathNode.onclick; } catch { continue; }
+        if (typeof handler !== 'function' || handler.__wangcaiGuard) continue;
+        const wrapped = function (wrappedEvent) {
+          const result = handler.call(this, wrappedEvent);
+          if (result === false) pagePrevented = true;
+          return result;
+        };
+        try {
+          Object.defineProperty(wrapped, '__wangcaiGuard', { value: true });
+          pathNode.onclick = wrapped;
+          restore.push(() => {
+            try { if (pathNode.onclick === wrapped) pathNode.onclick = handler; } catch {}
+          });
+        } catch {}
       }
-      if (address.protocol === 'http:' || address.protocol === 'https:') {
-        location.href = '${previewScheme}://' + address.href;
-      }
+      if (event.cancelBubble) stop();
     };
     const idle = new WeakMap();
     const markScroll = (event) => {
@@ -53,7 +145,9 @@ const previewDocument = ({ family = uiFont, size = 13, lineHeight = 1.6 }: FontC
     trackScroll();
     parent.postMessage('${previewMessage}', '*');
     addEventListener('message', (event) => {
+      if (event.source !== parent || typeof event.data !== 'string') return;
       document.open();
+      removeEventListener('click', follow, true);
       addEventListener('click', follow, true);
       document.write(event.data);
       document.close();

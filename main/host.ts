@@ -21,6 +21,7 @@ export interface HostFrameNavigateEvent {
   url: string;
   isMainFrame: boolean;
   frame: { url: string } | null;
+  initiator?: { url: string } | null;
   preventDefault(): void;
 }
 
@@ -34,7 +35,7 @@ export interface HostWindow {
     selectAll(): void;
     on(event: 'before-input-event', listener: (event: { preventDefault(): void }, input: { meta: boolean; control: boolean; alt: boolean; type: string; key: string }) => void): void;
     on(event: 'will-navigate', listener: (event: { preventDefault(): void }) => void): void;
-    on(event: 'will-frame-navigate', listener: (event: HostFrameNavigateEvent) => void): void;
+    on(event: 'will-frame-navigate' | 'will-redirect', listener: (event: HostFrameNavigateEvent) => void): void;
     setWindowOpenHandler(handler: (details: { url: string }) => { action: 'deny' | 'allow' }): void;
   };
   on(event: 'enter-full-screen' | 'leave-full-screen' | 'closed', listener: () => void): void;

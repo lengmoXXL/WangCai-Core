@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { coreScheme, fullscreenTopic, link, pluginPageTopic, previewUrl } from '@lengmoxxl/sdk/bridge';
+import { coreScheme, fullscreenTopic, link, pluginPageTopic, pluginScheme, previewUrl } from '@lengmoxxl/sdk/bridge';
 import type { CoreHost, HostBrowser, HostScreen, HostWindow, WindowBounds, WindowOpenRequest, WindowPosition } from './host';
 import { externalTarget } from './protocols';
 
@@ -122,10 +122,63 @@ export const createWindowManager = ({ host, background, dispatch, closed, before
       return { action: 'deny' };
     });
     win.webContents.on('will-navigate', (event) => event.preventDefault());
-    win.webContents.on('will-frame-navigate', (event) => {
-      if (event.isMainFrame) return;
-      if (!event.frame?.url.startsWith(previewUrl)) {
-        if (/^https?:/i.test(event.url)) event.preventDefault();
+    // The origin a trusted frame was first sent to on its initial request, so a first-response redirect can only stay
+    // within that same gateway origin.
+    const pendingLoopback = new WeakMap<object, string>();
+    const guardFrameNavigation = (event: { url: string; isMainFrame: boolean; frame: { url: string } | null; initiator?: { url: string } | null; preventDefault(): void }, redirect: boolean) => {
+      if (event.isMainFrame) {
+        if (redirect && !event.url.startsWith(`${coreScheme}://`)) event.preventDefault();
+        return;
+      }
+      // A plugin's CGI preview owns a loopback HTTP virtual host per session; only a trusted page may create a frame
+      // on it, and an existing frame may only navigate or redirect within that same origin.
+      const loopbackOrigin = (url: string) => {
+        try {
+          const address = new URL(url);
+          return address.protocol === 'http:' && /^[^.]+\.localhost$/.test(address.hostname) ? address.origin : undefined;
+        } catch { return undefined; }
+      };
+      const frameUrl = event.frame?.url ?? '';
+      const frameLoopback = loopbackOrigin(frameUrl);
+      const targetLoopback = loopbackOrigin(event.url);
+      const freshFrame = !frameUrl || frameUrl === 'about:blank' || frameUrl.startsWith('about:srcdoc');
+      if (!freshFrame && event.frame) pendingLoopback.delete(event.frame);
+      if (targetLoopback) {
+        if (freshFrame) {
+          const initiator = event.initiator?.url ?? '';
+          if (!initiator.startsWith(`${coreScheme}://`) && !initiator.startsWith(`${pluginScheme}://`)) {
+            event.preventDefault();
+            return;
+          }
+          if (redirect) {
+            if (!event.frame || pendingLoopback.get(event.frame) !== targetLoopback) event.preventDefault();
+            return;
+          }
+          if (event.frame) pendingLoopback.set(event.frame, targetLoopback);
+          return;
+        }
+        if (frameLoopback === targetLoopback) return;
+        event.preventDefault();
+        return;
+      }
+      if (frameLoopback) {
+        event.preventDefault();
+        return;
+      }
+      if (!frameUrl.startsWith(previewUrl)) {
+        const trustedFrame = frameUrl.startsWith(`${coreScheme}://`) || frameUrl.startsWith(`${pluginScheme}://`);
+        const freshFrame = !frameUrl || frameUrl === 'about:blank' || frameUrl.startsWith('about:srcdoc');
+        const initiator = event.initiator?.url ?? '';
+        const trustedInitiator = initiator.startsWith(`${coreScheme}://`) || initiator.startsWith(`${pluginScheme}://`);
+        const allowedTarget = event.url.startsWith(`${coreScheme}://`) || event.url.startsWith(`${pluginScheme}://`)
+          || event.url.startsWith(previewUrl);
+        if (allowedTarget) {
+          if (!trustedFrame && !(freshFrame && trustedInitiator && !redirect)) event.preventDefault();
+          return;
+        }
+        const internalTarget = event.url === 'about:blank' || event.url.startsWith('about:srcdoc')
+          || event.url.startsWith('data:') || event.url.startsWith('blob:');
+        if (!internalTarget) event.preventDefault();
         return;
       }
       // Wrapped external links go to the preview scheme handler, which opens the browser and keeps the document.
@@ -137,7 +190,9 @@ export const createWindowManager = ({ host, background, dispatch, closed, before
           console.error('Open external link:', error);
         });
       }
-    });
+    };
+    win.webContents.on('will-frame-navigate', (event) => guardFrameNavigation(event, false));
+    win.webContents.on('will-redirect', (event) => guardFrameNavigation(event, true));
   };
 
   const focus = (id: string) => {
